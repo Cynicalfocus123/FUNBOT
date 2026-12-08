@@ -269,7 +269,21 @@ def main() -> int:
         cdp.js("location.hash = '#new-order'")
         time.sleep(0.8)
         check("platform select populated", cdp.js("document.getElementById('noPlatform').options.length") > 10)
+        check("empty summary before selection",
+              cdp.js("document.getElementById('noSummary').textContent.includes('Choose a category and service')"))
+        check("place button disabled until service", cdp.js("document.getElementById('noPlaceOrder').disabled"))
+
+        # Buy from Browse Services -> preselection bar, populated summary, focused link
+        cdp.js("location.hash = '#services'")
+        time.sleep(0.6)
+        cdp.js("document.querySelector('[data-buy]').click()")
+        time.sleep(0.9)
+        check("preselection bar visible", cdp.js("!document.getElementById('noPreselectBar').classList.contains('hidden')"))
+        check("preselection names service", cdp.js("document.getElementById('noPreselectName').textContent.length > 3"))
+        check("summary shows selected service", cdp.js("document.getElementById('noSummary').textContent.includes('Service ID')"))
         check("charge calculated", cdp.js("document.getElementById('noCharge').textContent") != "$0.00")
+        check("link field focused", cdp.js("document.activeElement && document.activeElement.id === 'noLink'"))
+        check("place button enabled", cdp.js("!document.getElementById('noPlaceOrder').disabled"))
         cdp.js("""
           const link = document.getElementById('noLink');
           link.value = 'https://www.instagram.com/p/PLACEHOLDER/';
@@ -285,6 +299,46 @@ def main() -> int:
         check("balance deducted", balance_after != balance_before, f"{balance_before} -> {balance_after}")
         rows_after = cdp.js("document.querySelectorAll('#ordersTableHost tbody tr').length")
         check("order row added", rows_after == rows_before + 1, f"{rows_before} -> {rows_after}")
+
+        # ---------------------------------------------------- bulk ordering
+        cdp.js("location.hash = '#new-order'")
+        time.sleep(0.7)
+        cdp.js("document.getElementById('bulkToggle').click()")
+        time.sleep(0.3)
+        check("bulk panel opens", cdp.js("!document.getElementById('bulkBody').classList.contains('hidden')"))
+        cdp.js("""
+          const first = DATA.categories[0].services[0];
+          const second = DATA.categories[1].services[0];
+          document.getElementById('bulkInput').value = [
+            first.id + ' | https://www.instagram.com/p/BULK1/ | ' + first.min,
+            '999999 | not-a-link | 10',
+            second.id + ' | https://www.instagram.com/p/BULK2/ | ' + second.min
+          ].join('\\n');
+        """)
+        orders_before_bulk = cdp.js("JSON.parse(localStorage.getItem('smm.orders')||'[]').length")
+        balance_before_bulk = cdp.js("document.getElementById('balanceDisplay').textContent")
+
+        cdp.js("document.getElementById('bulkSubmit').click()")
+        time.sleep(0.5)
+        check("bulk shows per-line error",
+              cdp.js("!document.getElementById('bulkErrors').classList.contains('hidden') && document.getElementById('bulkErrors').textContent.includes('Line 2')"))
+        check("bulk created nothing on error",
+              cdp.js("JSON.parse(localStorage.getItem('smm.orders')||'[]').length") == orders_before_bulk)
+        check("bulk balance untouched",
+              cdp.js("document.getElementById('balanceDisplay').textContent") == balance_before_bulk)
+
+        cdp.js("""
+          const input = document.getElementById('bulkInput');
+          input.value = input.value.split('\\n').filter((line) => line.indexOf('999999') !== 0).join('\\n');
+          input.dispatchEvent(new Event('input', {bubbles:true}));
+        """)
+        cdp.js("document.getElementById('bulkSubmit').click()")
+        time.sleep(1.0)
+        orders_after_bulk = cdp.js("JSON.parse(localStorage.getItem('smm.orders')||'[]').length")
+        check("bulk placed two orders", orders_after_bulk == orders_before_bulk + 2, f"{orders_before_bulk} -> {orders_after_bulk}")
+        check("bulk lands on orders", cdp.js("location.hash") == "#orders")
+        toast_text = cdp.js("(document.getElementById('toastHost') || {}).textContent || ''")
+        check("bulk toast states count", "2 orders placed" in (toast_text or ""), str(toast_text))
 
         # ------------------------------------------------------ cancel flow
         balance_pre = cdp.js("document.getElementById('balanceDisplay').textContent")

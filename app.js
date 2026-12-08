@@ -1188,9 +1188,18 @@ function paintServiceList() {
 /* --------------------------------------------------------------- new order */
 function newOrderView() {
   return (
-    '<div class="mx-auto max-w-3xl space-y-5">' +
+    '<div class="space-y-5">' +
     '<header><h1 class="text-xl font-extrabold tracking-tight text-[#0F172A] sm:text-2xl">New Order</h1>' +
     '<p class="mt-1 text-sm text-slate-500">Pick a service, paste your link and we start within minutes.</p></header>' +
+
+    '<div id="noPreselectBar" class="hidden items-center gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3">' +
+    '<i class="fa-solid fa-circle-info text-blue-500"></i>' +
+    '<p class="min-w-0 truncate text-sm text-slate-600">Selected: <span id="noPreselectName" class="font-semibold text-ink"></span></p>' +
+    '<button type="button" id="noChangeButton" class="ml-auto shrink-0 text-xs font-bold text-blue-600 hover:text-blue-700">Change</button>' +
+    "</div>" +
+
+    '<div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">' +
+
     '<form id="newOrderForm" class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6">' +
     '<div class="grid gap-4 sm:grid-cols-2">' +
     '<label class="block"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Platform</span>' +
@@ -1198,21 +1207,152 @@ function newOrderView() {
     '<label class="block"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Category</span>' +
     '<select id="noCategory" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-300 focus:ring-4 focus:ring-blue-50"></select></label>' +
     '<label class="block sm:col-span-2"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Service</span>' +
-    '<select id="noService" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-300 focus:ring-4 focus:ring-blue-50"></select></label>' +
+    '<select id="noService" disabled class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-300 focus:ring-4 focus:ring-blue-50 disabled:bg-slate-50 disabled:text-slate-400"></select></label>' +
     '<label class="block sm:col-span-2"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Link</span>' +
     '<input id="noLink" type="text" placeholder="https://www.instagram.com/p/…" class="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50">' +
     '<span id="noLinkError" class="mt-1.5 hidden text-xs font-medium text-rose-500"></span></label>' +
     '<label class="block"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Quantity</span>' +
-    '<input id="noQty" type="number" value="1000" class="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50">' +
-    '<span id="noQtyHint" class="mt-1.5 block text-xs text-slate-400"></span></label>' +
+    '<input id="noQty" type="number" disabled class="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50 disabled:bg-slate-50 disabled:text-slate-400">' +
+    '<span id="noQtyHint" class="mt-1.5 block text-xs text-slate-400">Select a service to see the limits</span></label>' +
     '<div><span class="mb-1.5 block text-xs font-semibold text-slate-500">Charge</span>' +
     '<div id="noCharge" class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm font-bold text-amber-600">$0.00</div>' +
     '<span class="mt-1.5 block text-xs text-slate-400">Balance: <span id="noBalance" class="font-semibold text-slate-600">$0.00</span></span></div>' +
     "</div>" +
     '<div id="noError" class="mt-4 hidden rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600"></div>' +
-    '<button type="submit" class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700">' +
-    '<i class="fa-solid fa-bolt text-xs"></i>Place Order</button></form></div>'
+    '<button id="noPlaceOrder" type="submit" disabled class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300">' +
+    '<i class="fa-solid fa-bolt text-xs"></i>Place Order</button>' +
+    "</form>" +
+
+    '<aside class="space-y-4 lg:sticky lg:top-24">' +
+    '<section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">' +
+    '<h2 class="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">Selected service</h2>' +
+    '<div id="noSummary" class="mt-4"></div>' +
+    '<div class="mt-5 border-t border-slate-100 pt-4">' +
+    '<h3 class="text-xs font-bold text-ink">How to place an order?</h3>' +
+    '<ol class="mt-2.5 space-y-2 text-xs leading-relaxed text-slate-500">' +
+    '<li class="flex gap-2"><span class="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-500">1</span>Paste your post or profile link.</li>' +
+    '<li class="flex gap-2"><span class="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-500">2</span>Choose how many you want (within min and max).</li>' +
+    '<li class="flex gap-2"><span class="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-500">3</span>Check the charge and submit.</li>' +
+    "</ol></div></section></aside>" +
+    "</div>" +
+
+    '<section class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">' +
+    '<button type="button" id="bulkToggle" class="flex w-full items-center gap-3 px-5 py-4 text-left">' +
+    '<span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-600"><i class="fa-solid fa-layer-group text-sm"></i></span>' +
+    '<span class="min-w-0"><span class="block text-sm font-bold text-ink">Bulk order</span>' +
+    '<span class="block text-xs text-slate-400">Submit several links at once — one order per line</span></span>' +
+    '<i id="bulkChevron" class="fa-solid fa-chevron-down ml-auto text-xs text-slate-400 transition"></i></button>' +
+    '<div id="bulkBody" class="hidden border-t border-slate-100 px-5 py-4">' +
+    '<label for="bulkInput" class="block text-xs font-semibold text-slate-500">Orders <span class="font-normal text-slate-400">— service ID | link | quantity</span></label>' +
+    '<textarea id="bulkInput" rows="5" spellcheck="false" placeholder="service ID | link | quantity"' +
+    ' class="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 font-mono text-xs leading-6 text-slate-700 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"></textarea>' +
+    '<p class="mt-1.5 text-[11px] text-slate-400">Service IDs are shown in Browse Services. Every line is checked first — if one line fails, nothing is ordered.</p>' +
+    '<ul id="bulkErrors" class="mt-3 hidden space-y-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-600"></ul>' +
+    '<div class="mt-3 flex flex-wrap items-center gap-3">' +
+    '<span class="text-xs text-slate-400">Balance: <span id="bulkBalance" class="font-semibold text-slate-600">$0.00</span></span>' +
+    '<button type="button" id="bulkSubmit" class="ml-auto inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700">' +
+    '<i class="fa-solid fa-list-check text-xs"></i>Submit bulk order</button>' +
+    "</div></div></section>" +
+    "</div>"
   );
+}
+
+function selectedServiceFromForm() {
+  const select = document.getElementById("noService");
+  if (!select || !select.value) return null;
+  return DATA.findService(select.value);
+}
+
+function miniStat(label, value) {
+  return (
+    '<div><div class="text-[9px] font-semibold uppercase tracking-wide text-slate-400">' + label + "</div>" +
+    '<div class="mt-1 text-[11px] font-bold leading-tight text-ink">' + escapeHtml(value) + "</div></div>"
+  );
+}
+
+function renderSelectedService() {
+  const host = document.getElementById("noSummary");
+  if (!host) return;
+  const svc = selectedServiceFromForm();
+
+  if (!svc) {
+    host.innerHTML =
+      '<div class="rounded-xl border border-dashed border-slate-200 bg-surface px-4 py-7 text-center">' +
+      '<span class="mx-auto grid h-10 w-10 place-items-center rounded-xl bg-white text-slate-300 shadow-sm"><i class="fa-regular fa-lightbulb"></i></span>' +
+      '<p class="mt-3 text-xs font-semibold text-slate-500">Choose a category and service to see details</p></div>';
+    return;
+  }
+
+  const platform = DATA.platformById(svc.platform);
+  host.innerHTML =
+    '<div class="flex items-start gap-3">' +
+    '<span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-lg" style="color:' + platform.color + ";background:" + platform.tint + '"><i class="' + platform.icon + '"></i></span>' +
+    '<div class="min-w-0">' +
+    '<div class="text-sm font-bold leading-snug text-ink">' + escapeHtml(svc.name) + "</div>" +
+    '<div class="mt-1 text-[11px] text-slate-400">Service ID: ' + svc.id + " · " + (svc.guaranteed ? "Guaranteed" : "Not Guaranteed") + "</div>" +
+    "</div></div>" +
+    '<div class="mt-4 grid grid-cols-3 gap-1 rounded-xl bg-surface px-2 py-3 text-center">' +
+    miniStat("Completion", svc.avg) +
+    miniStat("Rate", money(svc.rate) + " / 1000") +
+    miniStat("Limits", whole(svc.min) + "–" + whole(svc.max)) +
+    "</div>";
+}
+
+function parseBulkLine(text) {
+  let parts = text.split(/\s*\|\s*|\t+/).map((part) => part.trim()).filter(Boolean);
+  if (parts.length !== 3 && text.includes(",")) {
+    parts = text.split(/\s*,\s*/).map((part) => part.trim()).filter(Boolean);
+  }
+  if (parts.length !== 3) return { error: "Use the format: service ID | link | quantity" };
+
+  const [idRaw, linkRaw, qtyRaw] = parts;
+  if (!/^\d+$/.test(idRaw)) return { error: "Service ID must be a number" };
+
+  const svc = DATA.findService(Number(idRaw));
+  if (!svc) return { error: "No service with ID " + idRaw };
+
+  const link = normalizeUrl(linkRaw);
+  if (!link) return { error: "Invalid link" };
+
+  if (!/^\d+$/.test(qtyRaw)) return { error: "Quantity must be a whole number" };
+  const qty = Number(qtyRaw);
+  if (qty < svc.min || qty > svc.max) {
+    return { error: "Quantity must be " + whole(svc.min) + "–" + whole(svc.max) + " for " + svc.name };
+  }
+
+  return { svc, link, qty, charge: chargeOf(svc.rate, qty) };
+}
+
+function validateBulkOrders(raw) {
+  const errors = [];
+  const orders = [];
+
+  String(raw || "").split(/\r?\n/).forEach((line, index) => {
+    const text = line.trim();
+    if (!text) return;
+    const parsed = parseBulkLine(text);
+    if (parsed.error) errors.push({ line: index + 1, message: parsed.error });
+    else orders.push({ line: index + 1, svc: parsed.svc, link: parsed.link, qty: parsed.qty, charge: parsed.charge });
+  });
+
+  const total = orders.reduce((sum, row) => sum + row.charge, 0);
+  return { orders, errors, total: Math.round(total * 1000) / 1000 };
+}
+
+function renderBulkErrors(errors) {
+  const host = document.getElementById("bulkErrors");
+  if (!host) return;
+  if (!errors || !errors.length) {
+    host.innerHTML = "";
+    host.classList.add("hidden");
+    return;
+  }
+  host.innerHTML = errors.map((issue) =>
+    '<li class="flex gap-2"><span class="shrink-0 font-semibold">' +
+    (issue.line ? "Line " + issue.line + ":" : "Bulk:") +
+    "</span><span>" + escapeHtml(issue.message) + "</span></li>"
+  ).join("");
+  host.classList.remove("hidden");
 }
 
 function setupNewOrder() {
@@ -1221,87 +1361,237 @@ function setupNewOrder() {
   const serviceSelect = $("noService");
   if (!platformSelect) return;
 
+  const prefill = window.__prefillService || null;
+  window.__prefillService = null;
+
   const platformIds = DATA.platforms.filter((p) => DATA.categoriesFor(p.id).length);
-  platformSelect.innerHTML = platformIds.map((p) => '<option value="' + p.id + '">' + escapeHtml(p.name) + "</option>").join("");
+  platformSelect.innerHTML = platformIds
+    .map((p) => '<option value="' + p.id + '">' + escapeHtml(p.name) + "</option>")
+    .join("");
+  platformSelect.value =
+    prefill && platformIds.some((p) => p.id === prefill.platform) ? prefill.platform : platformIds[0].id;
 
-  const prefill = window.__prefillService;
-  if (prefill) {
-    platformSelect.value = prefill.platform;
-  }
-
-  function fillCategories(selectedCategory) {
+  function fillCategories(selectedCategory, selectedService) {
     const cats = DATA.categoriesFor(platformSelect.value);
-    categorySelect.innerHTML = cats.map((c) => '<option value="' + c.id + '">' + escapeHtml(c.name) + " — " + escapeHtml(c.tag) + "</option>").join("");
-    if (selectedCategory) categorySelect.value = selectedCategory;
-    fillServices();
+    categorySelect.innerHTML = '<option value="">Select category</option>' +
+      cats.map((c) => '<option value="' + c.id + '">' + escapeHtml(c.name) + " — " + escapeHtml(c.tag) + "</option>").join("");
+    categorySelect.value = selectedCategory && cats.some((c) => c.id === selectedCategory) ? selectedCategory : "";
+    fillServices(selectedService);
   }
 
   function fillServices(selectedService) {
     const cat = DATA.findCategory(categorySelect.value);
-    if (!cat) return;
-    serviceSelect.innerHTML = cat.services.map((s) => '<option value="' + s.id + '">' + escapeHtml(s.name) + " · " + money(s.rate) + " / 1000</option>").join("");
-    if (selectedService) serviceSelect.value = String(selectedService);
-    applyLimits();
+    serviceSelect.disabled = !cat;
+    serviceSelect.innerHTML = '<option value="">' + (cat ? "Select service" : "Choose a category first") + "</option>" +
+      (cat
+        ? cat.services.map((s) => '<option value="' + s.id + '">' + escapeHtml(s.name) + " · " + money(s.rate) + " / 1000</option>").join("")
+        : "");
+    serviceSelect.value =
+      selectedService && cat && cat.services.some((s) => s.id === Number(selectedService)) ? String(selectedService) : "";
+    syncSelection();
   }
 
-  function selectedService() {
-    return DATA.findService(serviceSelect.value);
-  }
-
-  function applyLimits() {
-    const svc = selectedService();
-    if (!svc) return;
+  function syncSelection() {
+    const svc = selectedServiceFromForm();
     const qtyInput = $("noQty");
-    qtyInput.min = svc.min;
-    qtyInput.max = svc.max;
-    qtyInput.step = 1;
-    if (!qtyInput.value || Number(qtyInput.value) < svc.min) qtyInput.value = svc.min;
-    $("noQtyHint").textContent = "Min " + whole(svc.min) + " · Max " + whole(svc.max) + " · " + svc.avg + " start";
+    const placeButton = $("noPlaceOrder");
+
+    if (placeButton) placeButton.disabled = !svc;
+
+    if (svc) {
+      qtyInput.disabled = false;
+      qtyInput.min = svc.min;
+      qtyInput.max = svc.max;
+      const current = Number(qtyInput.value);
+      if (!Number.isFinite(current) || current < svc.min || current > svc.max) qtyInput.value = svc.min;
+      $("noQtyHint").textContent = "Min " + whole(svc.min) + " · Max " + whole(svc.max) + " · " + svc.avg + " start";
+    } else {
+      qtyInput.disabled = true;
+      qtyInput.value = "";
+      qtyInput.removeAttribute("min");
+      qtyInput.removeAttribute("max");
+      $("noQtyHint").textContent = "Select a service to see the limits";
+    }
+
+    renderSelectedService();
     updateCharge();
   }
 
   function updateCharge() {
-    const svc = selectedService();
+    const svc = selectedServiceFromForm();
     const qty = Number($("noQty").value) || 0;
     $("noCharge").textContent = money(svc ? chargeOf(svc.rate, qty) : 0);
     const user = currentUser();
-    $("noBalance").textContent = money(user ? user.balance : 0);
+    if ($("noBalance")) $("noBalance").textContent = money(user ? user.balance : 0);
+    if ($("bulkBalance")) $("bulkBalance").textContent = money(user ? user.balance : 0);
   }
 
-  platformSelect.addEventListener("change", () => fillCategories());
-  categorySelect.addEventListener("change", () => fillServices());
-  serviceSelect.addEventListener("change", applyLimits);
+  function hidePreselectBar() {
+    const bar = $("noPreselectBar");
+    if (bar) {
+      bar.classList.add("hidden");
+      bar.classList.remove("flex");
+    }
+  }
+
+  function showPreselectBar(svc) {
+    const bar = $("noPreselectBar");
+    if (!bar) return;
+    $("noPreselectName").textContent = svc.name;
+    bar.classList.remove("hidden");
+    bar.classList.add("flex");
+  }
+
+  platformSelect.addEventListener("change", () => {
+    hidePreselectBar();
+    fillCategories("", "");
+  });
+  categorySelect.addEventListener("change", () => {
+    hidePreselectBar();
+    fillServices("");
+  });
+  serviceSelect.addEventListener("change", () => {
+    hidePreselectBar();
+    syncSelection();
+  });
   $("noQty").addEventListener("input", updateCharge);
 
-  const initialCategory = prefill ? prefill.category : null;
-  fillCategories(initialCategory);
-  if (prefill && prefill.serviceId) serviceSelect.value = String(prefill.serviceId);
-  if (prefill && prefill.qty) $("noQty").value = prefill.qty;
-  applyLimits();
-  window.__prefillService = null;
+  const changeButton = $("noChangeButton");
+  if (changeButton) {
+    changeButton.addEventListener("click", () => {
+      hidePreselectBar();
+      categorySelect.value = "";
+      fillServices("");
+      categorySelect.focus();
+    });
+  }
+
+  fillCategories(prefill ? prefill.category : "", prefill ? prefill.serviceId : "");
+
+  if (prefill) {
+    const svc = selectedServiceFromForm();
+    if (svc) {
+      showPreselectBar(svc);
+      const qty = Number(prefill.qty);
+      if (Number.isFinite(qty) && qty > 0) {
+        $("noQty").value = qty;
+        updateCharge();
+      }
+      setTimeout(() => {
+        const link = $("noLink");
+        if (!link) return;
+        link.scrollIntoView({ block: "center" });
+        link.focus({ preventScroll: true });
+      }, 60);
+    }
+  }
+
+  const bulkToggle = $("bulkToggle");
+  if (bulkToggle) {
+    bulkToggle.addEventListener("click", () => {
+      const body = $("bulkBody");
+      body.classList.toggle("hidden");
+      const open = !body.classList.contains("hidden");
+      $("bulkChevron").classList.toggle("rotate-180", open);
+      if (!open) return;
+
+      updateCharge();
+      const input = $("bulkInput");
+      const first = DATA.categories[0] && DATA.categories[0].services[0];
+      const second = DATA.categories[1] && DATA.categories[1].services[0];
+      if (first && second) {
+        input.placeholder =
+          first.id + " | https://www.instagram.com/p/C7xK2mNqR4t/ | " + first.min + "\n" +
+          second.id + " | https://www.instagram.com/p/C8bL9vQpW2s/ | " + second.min;
+      }
+      input.focus();
+    });
+  }
+
+  const bulkInput = $("bulkInput");
+  if (bulkInput) bulkInput.addEventListener("input", () => renderBulkErrors([]));
+
+  const bulkSubmit = $("bulkSubmit");
+  if (bulkSubmit) {
+    bulkSubmit.addEventListener("click", () => {
+      const result = validateBulkOrders($("bulkInput").value);
+      renderBulkErrors(result.errors);
+      if (result.errors.length) return;
+
+      if (!result.orders.length) {
+        renderBulkErrors([{ line: 0, message: "Add at least one order line." }]);
+        return;
+      }
+
+      const user = currentUser();
+      if (!user) return;
+
+      if (result.total > user.balance) {
+        renderBulkErrors([{
+          line: 0,
+          message: "Total " + money(result.total) + " exceeds your balance (" + money(user.balance) + "). Nothing was placed."
+        }]);
+        return;
+      }
+
+      result.orders.forEach((row) => {
+        createOrder({
+          user: user.username,
+          platform: row.svc.platform,
+          platformName: DATA.platformById(row.svc.platform).name,
+          type: row.svc.type,
+          typeLabel: DATA.typeFor(row.svc.platform, row.svc.type).label,
+          unit: row.svc.unit,
+          tier: row.svc.tier,
+          tierName: row.svc.tierName,
+          qty: row.qty,
+          link: row.link,
+          charge: row.charge,
+          status: "Pending"
+        });
+      });
+
+      setBalance(user.username, user.balance - result.total);
+      refreshBalance();
+      $("bulkInput").value = "";
+      renderBulkErrors([]);
+      $("bulkBody").classList.add("hidden");
+      $("bulkChevron").classList.remove("rotate-180");
+      toast(result.orders.length + (result.orders.length === 1 ? " order placed" : " orders placed"), "success");
+      location.hash = "#orders";
+    });
+  }
 
   $("newOrderForm").addEventListener("submit", (e) => {
     e.preventDefault();
-    const svc = selectedService();
+    const svc = selectedServiceFromForm();
     const errorBox = $("noError");
     errorBox.classList.add("hidden");
     $("noLinkError").classList.add("hidden");
 
-    if (!svc) return;
+    if (!svc) {
+      errorBox.textContent = "Choose a category and service first.";
+      errorBox.classList.remove("hidden");
+      return;
+    }
+
     const link = normalizeUrl($("noLink").value);
     if (!link) {
       $("noLinkError").textContent = "Paste a valid link, e.g. https://www.instagram.com/p/…";
       $("noLinkError").classList.remove("hidden");
       return;
     }
+
     const qty = Number($("noQty").value);
-    if (!Number.isFinite(qty) || qty < svc.min || qty > svc.max) {
+    if (!Number.isInteger(qty) || qty < svc.min || qty > svc.max) {
       errorBox.textContent = "Quantity must be between " + whole(svc.min) + " and " + whole(svc.max) + ".";
       errorBox.classList.remove("hidden");
       return;
     }
+
     const charge = chargeOf(svc.rate, qty);
     const user = currentUser();
+    if (!user) return;
     if (user.balance < charge) {
       errorBox.textContent = "Not enough balance (" + money(user.balance) + "). Add funds to continue.";
       errorBox.classList.remove("hidden");
