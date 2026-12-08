@@ -1,0 +1,59 @@
+"""Runtime configuration.
+
+Everything is overridable through environment variables using the ``SMM_``
+prefix, optionally loaded from a ``.env`` file. Nothing in this module has
+side effects at import time beyond reading the environment.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Typed application settings."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="SMM_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # Storage -----------------------------------------------------------------
+    database_path: Path = Field(default=Path("data/panel.db"))
+
+    # REST API ----------------------------------------------------------------
+    api_host: str = "127.0.0.1"
+    api_port: int = 8099
+    embed_worker: bool = True
+    worker_concurrency: int = Field(default=4, ge=1, le=64)
+
+    # Retry / scheduling ------------------------------------------------------
+    max_attempts: int = Field(default=5, ge=1, le=20)
+    backoff_base_seconds: float = Field(default=2.0, gt=0)
+    backoff_cap_seconds: float = Field(default=300.0, gt=0)
+    claim_lease_seconds: int = Field(default=120, ge=10)
+    poll_interval_seconds: float = Field(default=1.0, gt=0)
+    delivery_timeout_seconds: float = Field(default=300.0, gt=0)
+
+    # URL resolution ----------------------------------------------------------
+    allow_url_expansion: bool = True
+    url_expansion_timeout_seconds: float = Field(default=8.0, gt=0)
+    max_redirect_hops: int = Field(default=5, ge=0, le=10)
+
+    # Outbound HTTP -----------------------------------------------------------
+    http_timeout_seconds: float = Field(default=20.0, gt=0)
+
+    # Provider credentials ----------------------------------------------------
+    provider_api_key: str | None = None
+    provider_base_url: str | None = None
+
+    #: When set, operator endpoints require ``X-Admin-Key``.
+    admin_api_key: str | None = None
+
+    log_level: str = "INFO"

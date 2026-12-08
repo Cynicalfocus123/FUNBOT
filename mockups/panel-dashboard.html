@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MSTAR Panel — Operations Overview (mockup)</title>
+<style>
+  :root {
+    --bg: #0a0d12;
+    --bg-soft: #0e1219;
+    --card: #111722;
+    --card-2: #131a26;
+    --line: rgba(255,255,255,.075);
+    --line-strong: rgba(255,255,255,.12);
+    --text: #e8edf5;
+    --muted: #8b97ab;
+    --faint: #5d6980;
+    --accent: #7c9cff;
+    --mint: #5eead4;
+    --amber: #f6c177;
+    --violet: #b39cff;
+    --green: #4ade80;
+    --red: #f87171;
+    --blue: #60a5fa;
+    --radius: 14px;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", monospace;
+    --sans: "Segoe UI", system-ui, -apple-system, Inter, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background:
+      radial-gradient(1100px 600px at 78% -12%, rgba(124,156,255,.16), transparent 60%),
+      radial-gradient(900px 500px at 8% 108%, rgba(94,234,212,.07), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  .app { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
+
+  /* ---------------- sidebar ---------------- */
+  .sidebar {
+    border-right: 1px solid var(--line);
+    padding: 22px 14px;
+    display: flex; flex-direction: column; gap: 26px;
+    background: linear-gradient(180deg, rgba(255,255,255,.018), transparent 40%);
+  }
+  .brand { display: flex; align-items: center; gap: 11px; padding: 0 8px; }
+  .mark {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: linear-gradient(145deg, #8aa6ff, #5b76e8 55%, #3f52b8);
+    display: grid; place-items: center;
+    box-shadow: 0 6px 18px rgba(91,118,232,.35), inset 0 1px 0 rgba(255,255,255,.35);
+    font-weight: 800; font-size: 15px; color: #0a0d12; letter-spacing: -.5px;
+  }
+  .brand-name { font-weight: 700; letter-spacing: .2px; font-size: 14px; }
+  .brand-sub { color: var(--faint); font-size: 11px; letter-spacing: .18em; text-transform: uppercase; }
+  .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nav-label { color: var(--faint); font-size: 10px; letter-spacing: .16em; text-transform: uppercase; padding: 0 10px 8px; }
+  .nav a {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 10px; border-radius: 9px; color: var(--muted);
+    text-decoration: none; font-weight: 500; font-size: 12.5px;
+  }
+  .nav a .ico { width: 15px; height: 15px; opacity: .8; }
+  .nav a.active { background: rgba(124,156,255,.12); color: #cfd9ff; }
+  .nav a.active .ico { opacity: 1; color: var(--accent); }
+  .nav a .count {
+    margin-left: auto; font-family: var(--mono); font-size: 10.5px;
+    background: rgba(255,255,255,.06); border: 1px solid var(--line);
+    padding: 1px 6px; border-radius: 20px; color: var(--muted);
+  }
+  .sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding: 0 8px; }
+  .env {
+    display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px;
+    background: rgba(255,255,255,.02);
+  }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(74,222,128,.14); }
+  .ver { color: var(--faint); font-family: var(--mono); font-size: 10.5px; }
+
+  /* ---------------- topbar ---------------- */
+  main { display: flex; flex-direction: column; min-width: 0; }
+  .topbar {
+    display: flex; align-items: center; gap: 18px;
+    padding: 14px 28px; border-bottom: 1px solid var(--line);
+    background: rgba(10,13,18,.6); backdrop-filter: blur(8px);
+  }
+  .crumb { color: var(--faint); font-size: 12px; }
+  .crumb b { color: var(--text); font-weight: 600; }
+  .search {
+    margin-left: auto; display: flex; align-items: center; gap: 8px;
+    width: 280px; padding: 7px 11px; border-radius: 9px;
+    background: rgba(255,255,255,.035); border: 1px solid var(--line);
+    color: var(--faint); font-size: 12px;
+  }
+  .search kbd {
+    margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--faint);
+    border: 1px solid var(--line-strong); border-radius: 4px; padding: 1px 4px;
+  }
+  .live { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--muted); }
+  .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--green); animation: p 2s infinite; }
+  @keyframes p { 0%,100% { box-shadow: 0 0 0 0 rgba(74,222,128,.5);} 50% { box-shadow: 0 0 0 5px rgba(74,222,128,0);} }
+  .avatar {
+    width: 30px; height: 30px; border-radius: 50%;
+    background: linear-gradient(160deg,#2c3a55,#1a2333); border: 1px solid var(--line-strong);
+    display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #b9c6dd;
+  }
+
+  /* ---------------- content ---------------- */
+  .content { padding: 24px 28px 30px; display: flex; flex-direction: column; gap: 18px; }
+  .page-head { display: flex; align-items: flex-end; gap: 16px; }
+  h1 { margin: 0; font-size: 21px; letter-spacing: -.3px; font-weight: 650; }
+  .sub { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+  .actions { margin-left: auto; display: flex; gap: 8px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 7px 13px; border-radius: 9px; font-size: 12px; font-weight: 600;
+    border: 1px solid var(--line-strong); background: rgba(255,255,255,.03); color: var(--text);
+  }
+  .btn.primary {
+    background: linear-gradient(180deg,#8ea7ff,#6d88f5); color: #0a0d12; border-color: transparent;
+    box-shadow: 0 6px 18px rgba(109,136,245,.3);
+  }
+
+  /* ---------------- kpis ---------------- */
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .kpi {
+    background: linear-gradient(180deg, rgba(255,255,255,.028), rgba(255,255,255,.008));
+    border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 14px 16px 12px; position: relative; overflow: hidden;
+  }
+  .kpi .k-label { color: var(--muted); font-size: 11.5px; font-weight: 500; display: flex; align-items: center; gap: 7px; }
+  .kpi .k-value { font-size: 27px; font-weight: 650; letter-spacing: -.8px; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .kpi .k-note { color: var(--faint); font-size: 11px; margin-top: 2px; }
+  .kpi .k-note b { color: var(--muted); font-weight: 600; }
+  .spark { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: flex-end; gap: 2px; height: 30px; opacity: .85; }
+  .spark i { width: 4px; border-radius: 2px 2px 0 0; background: rgba(124,156,255,.35); }
+  .kpi:nth-child(2) .spark i { background: rgba(96,165,250,.35); }
+  .kpi:nth-child(3) .spark i { background: rgba(179,156,255,.35); }
+  .kpi:nth-child(4) .spark i { background: rgba(94,234,212,.3); }
+  .k-tag { margin-left: auto; font-family: var(--mono); font-size: 10px; padding: 2px 6px; border-radius: 5px; }
+  .k-tag.warn { color: var(--amber); background: rgba(246,193,119,.1); }
+  .k-tag.ok { color: var(--green); background: rgba(74,222,128,.09); }
+
+  /* ---------------- layout ---------------- */
+  .grid { display: grid; grid-template-columns: 1fr 336px; gap: 14px; align-items: start; }
+  .panel {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .panel-head { display: flex; align-items: center; gap: 10px; padding: 13px 16px; border-bottom: 1px solid var(--line); }
+  .panel-head h2 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: -.1px; }
+  .panel-head .hint { color: var(--faint); font-size: 11px; }
+  .panel-head .more { margin-left: auto; color: var(--faint); font-size: 11px; }
+
+  /* ---------------- table ---------------- */
+  table { width: 100%; border-collapse: collapse; }
+  thead th {
+    text-align: left; font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--faint); font-weight: 600; padding: 9px 14px; border-bottom: 1px solid var(--line);
+    background: rgba(255,255,255,.012);
+  }
+  tbody td { padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,.045); font-size: 12px; vertical-align: middle; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: rgba(124,156,255,.04); }
+  .oid { font-family: var(--mono); font-size: 11px; color: #b6c3d8; }
+  .plat { display: flex; align-items: center; gap: 8px; }
+  .glyph {
+    width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center;
+    font-size: 9.5px; font-weight: 800; letter-spacing: -.2px; color: #fff;
+    border: 1px solid rgba(255,255,255,.12);
+  }
+  .ig { background: linear-gradient(135deg,#f9ce34,#ee2a7b 55%,#6228d7); }
+  .tt { background: #101014; color: #5eead4; border-color: rgba(94,234,212,.35); }
+  .yt { background: #c4302b; }
+  .x  { background: #15181d; color: #e8edf5; }
+  .fb { background: #1877f2; }
+  .svc { font-family: var(--mono); font-size: 11px; color: #c6d2e6; }
+  .target { color: var(--muted); font-size: 11.5px; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .target .handle { color: #b6c3d8; }
+  .qty { font-family: var(--mono); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 8px; border-radius: 20px; font-size: 10.5px; font-weight: 600; letter-spacing: .02em;
+    border: 1px solid transparent;
+  }
+  .pill::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+  .s-pending   { color: var(--amber);  background: rgba(246,193,119,.09); border-color: rgba(246,193,119,.22); }
+  .s-progress  { color: var(--blue);   background: rgba(96,165,250,.09); border-color: rgba(96,165,250,.22); }
+  .s-awaiting  { color: var(--violet); background: rgba(179,156,255,.09); border-color: rgba(179,156,255,.22); }
+  .s-completed { color: var(--green);  background: rgba(74,222,128,.08); border-color: rgba(74,222,128,.2); }
+  .s-dead      { color: var(--red);    background: rgba(248,113,113,.09); border-color: rgba(248,113,113,.22); }
+  .attempts { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .attempts b { color: var(--text); font-weight: 600; }
+  .when { color: var(--faint); font-size: 11px; white-space: nowrap; }
+  .table-foot { display: flex; align-items: center; gap: 10px; padding: 10px 16px; color: var(--faint); font-size: 11px; border-top: 1px solid var(--line); }
+  .table-foot .spacer { margin-left: auto; }
+
+  /* ---------------- throughput ---------------- */
+  .left { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .legend { display: flex; gap: 12px; align-items: center; }
+  .lg { display: inline-flex; align-items: center; gap: 5px; color: var(--faint); font-size: 10.5px; }
+  .sw { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .sw.comp { background: #6d88f5; }
+  .sw.retry { background: #f6c177; }
+  .chart { padding: 16px 16px 0; display: flex; gap: 10px; }
+  .axis {
+    display: flex; flex-direction: column; justify-content: space-between;
+    color: var(--faint); font-size: 9.5px; font-family: var(--mono); padding-bottom: 1px;
+  }
+  .bars {
+    flex: 1; display: flex; align-items: flex-end; gap: 5px; height: 104px;
+    border-bottom: 1px solid var(--line);
+    background-image: linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px);
+    background-size: 100% 25%; background-position: bottom;
+  }
+  .b { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; }
+  .b i { display: block; width: 100%; border-radius: 3px 3px 0 0; }
+  .b i.comp { height: var(--h); background: linear-gradient(180deg,#93aaff,#5b76e8); opacity: .9; }
+  .b i.retry { height: var(--r); background: #f6c177; opacity: .78; border-radius: 2px; }
+  .b.now i.comp { background: linear-gradient(180deg,#8ef0dd,#3fc9b4); box-shadow: 0 0 16px rgba(94,234,212,.35); }
+  .xaxis {
+    display: flex; justify-content: space-between;
+    padding: 7px 16px 12px 44px; color: var(--faint);
+    font-size: 9.5px; font-family: var(--mono);
+  }
+
+  /* ---------------- right column ---------------- */
+  .right { display: flex; flex-direction: column; gap: 14px; }
+  .intake-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 11px; }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label { color: var(--faint); font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; font-weight: 600; }
+  .control {
+    display: flex; align-items: center; gap: 8px;
+    background: rgba(255,255,255,.03); border: 1px solid var(--line-strong);
+    border-radius: 9px; padding: 8px 10px; font-size: 12px; color: var(--text);
+    overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  }
+  .control .caret { margin-left: auto; color: var(--faint); font-size: 9px; }
+  .control.mono { font-family: var(--mono); font-size: 11px; color: #c6d2e6; }
+  .row2 { display: grid; grid-template-columns: 1fr 82px; gap: 9px; }
+  .resolved {
+    display: flex; align-items: center; gap: 9px;
+    border: 1px dashed rgba(94,234,212,.28); background: rgba(94,234,212,.05);
+    border-radius: 9px; padding: 8px 10px;
+  }
+  .resolved .chk {
+    width: 17px; height: 17px; border-radius: 50%; background: rgba(94,234,212,.14);
+    display: grid; place-items: center; color: var(--mint); font-size: 9px; flex: 0 0 auto;
+    border: 1px solid rgba(94,234,212,.3);
+  }
+  .resolved .rlabel { font-size: 9px; letter-spacing: .13em; text-transform: uppercase; color: #6fbfb4; font-weight: 700; }
+  .resolved .rval { font-family: var(--mono); font-size: 10.5px; color: #cfeee9; margin-top: 1px; }
+  .resolved .rval b { color: #fff; font-weight: 600; }
+  .resolved .est { margin-left: auto; color: #6fbfb4; font-size: 10px; white-space: nowrap; font-family: var(--mono); }
+  .btn.block { justify-content: center; width: 100%; }
+
+  .providers { display: flex; flex-direction: column; }
+  .provider { display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-bottom: 1px solid rgba(255,255,255,.045); }
+  .provider:last-child { border-bottom: 0; }
+  .p-name { font-family: var(--mono); font-size: 11.5px; color: #c6d2e6; }
+  .p-desc { color: var(--faint); font-size: 10.5px; }
+  .p-state { margin-left: auto; text-align: right; }
+  .badge { font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 5px; }
+  .badge.ok { color: var(--green); background: rgba(74,222,128,.1); }
+  .badge.idle { color: var(--faint); background: rgba(255,255,255,.05); }
+
+  .mix { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 11px; }
+  .mix-row { display: grid; grid-template-columns: 54px 1fr 38px; align-items: center; gap: 10px; font-size: 11px; }
+  .mix-row .lbl { color: var(--muted); }
+  .bar { height: 6px; border-radius: 4px; background: rgba(255,255,255,.05); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 4px; }
+  .mix-row .val { text-align: right; color: var(--faint); font-family: var(--mono); font-size: 10.5px; }
+  .footnote { color: var(--faint); font-size: 10.5px; padding: 0 2px; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ================= sidebar ================= -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="mark">M</div>
+      <div>
+        <div class="brand-name">MSTAR</div>
+        <div class="brand-sub">Panel</div>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <div class="nav-label">Workspace</div>
+      <a class="active" href="#"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="1.5" width="5" height="5" rx="1.2"/><rect x="9.5" y="1.5" width="5" height="5" rx="1.2"/><rect x="1.5" y="9.5" width="5" height="5" rx="1.2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1.2"/></svg>Overview</a>
+      <a href="#"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 4h12M2 8h12M2 12h8"/></svg>Orders<span class="count">23</span></a>
+      <a href="#"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 3.5h11v9h-11z"/><path d="M2.5 6.5h11"/></svg>Catalog</a>
+      <a href="#"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>Providers</a>
+      <a href="#"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 13V6M8 13V3M13 13v-4"/></svg>Logs</a>
+    </nav>
+
+    <nav class="nav">
+      <div class="nav-label">System</div>
+      <a href="#"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/></svg>Settings</a>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="env"><span class="dot"></span>production · eu-west</div>
+      <div class="ver">panel v1.0.0 · sqlite/wal</div>
+    </div>
+  </aside>
+
+  <!-- ================= main ================= -->
+  <main>
+    <header class="topbar">
+      <div class="crumb">Operations / <b>Overview</b></div>
+      <div class="live"><span class="pulse"></span>live</div>
+      <div class="search">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+        Search order id, target…
+        <kbd>⌘K</kbd>
+      </div>
+      <div class="avatar">OP</div>
+    </header>
+
+    <section class="content">
+      <div class="page-head">
+        <div>
+          <h1>Operations overview</h1>
+          <div class="sub">Queue health, fulfilment state and today&rsquo;s throughput.</div>
+        </div>
+        <div class="actions">
+          <button class="btn">Export CSV</button>
+          <button class="btn primary">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 3v10M3 8h10"/></svg>
+            New order
+          </button>
+        </div>
+      </div>
+
+      <!-- KPI row -->
+      <div class="kpis">
+        <div class="kpi">
+          <div class="k-label">Pending <span class="k-tag warn">+3 / 15m</span></div>
+          <div class="k-value">14</div>
+          <div class="k-note">oldest <b>enqueued 41s ago</b></div>
+          <div class="spark"><i style="height:8px"></i><i style="height:12px"></i><i style="height:9px"></i><i style="height:16px"></i><i style="height:13px"></i><i style="height:20px"></i><i style="height:17px"></i><i style="height:24px"></i><i style="height:19px"></i></div>
+        </div>
+        <div class="kpi">
+          <div class="k-label">In progress</div>
+          <div class="k-value">3</div>
+          <div class="k-note"><b>4 workers</b> attached · leases renewed</div>
+          <div class="spark"><i style="height:14px"></i><i style="height:11px"></i><i style="height:18px"></i><i style="height:9px"></i><i style="height:22px"></i><i style="height:15px"></i><i style="height:12px"></i><i style="height:19px"></i><i style="height:16px"></i></div>
+        </div>
+        <div class="kpi">
+          <div class="k-label">Awaiting fulfilment</div>
+          <div class="k-value">6</div>
+          <div class="k-note">provider <b>manual</b> · oldest 42m</div>
+          <div class="spark"><i style="height:6px"></i><i style="height:9px"></i><i style="height:7px"></i><i style="height:14px"></i><i style="height:10px"></i><i style="height:18px"></i><i style="height:12px"></i><i style="height:21px"></i><i style="height:15px"></i></div>
+        </div>
+        <div class="kpi">
+          <div class="k-label">Completed today <span class="k-tag ok">99.1%</span></div>
+          <div class="k-value">1,284</div>
+          <div class="k-note">dead-letter <b>3</b> · retries 11</div>
+          <div class="spark"><i style="height:10px"></i><i style="height:16px"></i><i style="height:22px"></i><i style="height:18px"></i><i style="height:26px"></i><i style="height:21px"></i><i style="height:24px"></i><i style="height:19px"></i><i style="height:28px"></i></div>
+        </div>
+      </div>
+
+      <div class="grid">
+        <div class="left">
+        <!-- orders table -->
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Recent orders</h2>
+            <span class="hint">polled every 2s</span>
+            <span class="more">All statuses ▾</span>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Order</th><th>Platform</th><th>Service</th><th>Target</th>
+                <th>Qty</th><th>Status</th><th>Att.</th><th>Updated</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="oid">60b38ba6</td>
+                <td><span class="plat"><span class="glyph ig">IG</span></span></td>
+                <td class="svc">ig_followers</td>
+                <td class="target"><span class="handle">@some.user</span></td>
+                <td class="qty">250</td>
+                <td><span class="pill s-awaiting">awaiting</span></td>
+                <td class="attempts"><b>1</b>/5</td>
+                <td class="when">12s ago</td>
+              </tr>
+              <tr>
+                <td class="oid">9f2c1d07</td>
+                <td><span class="plat"><span class="glyph tt">TT</span></span></td>
+                <td class="svc">tt_views</td>
+                <td class="target"><span class="handle">@creator</span> · 7301…456</td>
+                <td class="qty">5,000</td>
+                <td><span class="pill s-progress">in progress</span></td>
+                <td class="attempts"><b>1</b>/5</td>
+                <td class="when">3s ago</td>
+              </tr>
+              <tr>
+                <td class="oid">8d5be3f1</td>
+                <td><span class="plat"><span class="glyph x">X</span></span></td>
+                <td class="svc">x_followers</td>
+                <td class="target"><span class="handle">@jack</span></td>
+                <td class="qty">500</td>
+                <td><span class="pill s-pending">pending</span></td>
+                <td class="attempts">0/5</td>
+                <td class="when">queued</td>
+              </tr>
+              <tr>
+                <td class="oid">c07aa912</td>
+                <td><span class="plat"><span class="glyph fb">FB</span></span></td>
+                <td class="svc">fb_likes</td>
+                <td class="target"><span class="handle">/zuck</span>/posts/1010</td>
+                <td class="qty">800</td>
+                <td><span class="pill s-awaiting">awaiting</span></td>
+                <td class="attempts"><b>1</b>/5</td>
+                <td class="when">4m ago</td>
+              </tr>
+              <tr>
+                <td class="oid">2e91d4c8</td>
+                <td><span class="plat"><span class="glyph ig">IG</span></span></td>
+                <td class="svc">ig_likes</td>
+                <td class="target">/p/CabcDEF1234</td>
+                <td class="qty">1,200</td>
+                <td><span class="pill s-dead">dead letter</span></td>
+                <td class="attempts"><b>5</b>/5</td>
+                <td class="when">22m ago</td>
+              </tr>
+              <tr>
+                <td class="oid">41ab7e02</td>
+                <td><span class="plat"><span class="glyph yt">YT</span></span></td>
+                <td class="svc">yt_subs</td>
+                <td class="target">channel · UC BJyc…</td>
+                <td class="qty">1,000</td>
+                <td><span class="pill s-completed">completed</span></td>
+                <td class="attempts"><b>1</b>/5</td>
+                <td class="when">1m ago</td>
+              </tr>
+              <tr>
+                <td class="oid">77b0a6e5</td>
+                <td><span class="plat"><span class="glyph tt">TT</span></span></td>
+                <td class="svc">tt_views</td>
+                <td class="target"><span class="handle">@creator</span> · 7301…789</td>
+                <td class="qty">2,500</td>
+                <td><span class="pill s-pending">pending</span></td>
+                <td class="attempts">0/5</td>
+                <td class="when">queued</td>
+              </tr>
+              <tr>
+                <td class="oid">3ac8f210</td>
+                <td><span class="plat"><span class="glyph yt">YT</span></span></td>
+                <td class="svc">yt_likes</td>
+                <td class="target">dQw4w9WgXcQ</td>
+                <td class="qty">300</td>
+                <td><span class="pill s-progress">in progress</span></td>
+                <td class="attempts"><b>2</b>/5</td>
+                <td class="when">8s ago</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="table-foot">
+            <span>Showing 8 of 23</span>
+            <span class="spacer"></span>
+            <span>idempotency keys enabled</span>
+          </div>
+        </section>
+
+        <!-- throughput -->
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Throughput</h2>
+            <span class="hint">orders per hour · last 24h</span>
+            <span class="more legend">
+              <span class="lg"><i class="sw comp"></i>completed</span>
+              <span class="lg"><i class="sw retry"></i>retried</span>
+            </span>
+          </div>
+          <div class="chart">
+            <div class="axis"><span>1.2k</span><span>800</span><span>400</span><span>0</span></div>
+            <div class="bars">
+              <div class="b" style="--h:18%;--r:4%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:12%;--r:3%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:10%;--r:2%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:9%;--r:2%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:11%;--r:3%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:16%;--r:4%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:28%;--r:6%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:42%;--r:7%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:58%;--r:8%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:66%;--r:9%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:72%;--r:9%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:81%;--r:10%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:76%;--r:8%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:70%;--r:7%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:64%;--r:6%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:58%;--r:5%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:55%;--r:5%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:62%;--r:6%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:71%;--r:7%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:78%;--r:8%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:69%;--r:7%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:52%;--r:6%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b" style="--h:40%;--r:5%"><i class="retry"></i><i class="comp"></i></div>
+              <div class="b now" style="--h:31%;--r:4%"><i class="retry"></i><i class="comp"></i></div>
+            </div>
+          </div>
+          <div class="xaxis"><span>00</span><span>04</span><span>08</span><span>12</span><span>16</span><span>20</span><span>now</span></div>
+        </section>
+        </div>
+
+        <!-- right rail -->
+        <div class="right">
+          <section class="panel">
+            <div class="panel-head"><h2>New order</h2><span class="more">⌘N</span></div>
+            <div class="intake-body">
+              <div class="field">
+                <label>Service</label>
+                <div class="control">Instagram Followers <span class="caret">▾</span></div>
+              </div>
+              <div class="field">
+                <label>Target link</label>
+                <div class="control mono">instagram.com/some.user/?igshid=…</div>
+              </div>
+              <div class="row2">
+                <div class="field">
+                  <label>Quantity</label>
+                  <div class="control mono">250</div>
+                </div>
+                <div class="field">
+                  <label>Priority</label>
+                  <div class="control">Normal <span class="caret">▾</span></div>
+                </div>
+              </div>
+              <div class="resolved">
+                <span class="chk">✓</span>
+                <div>
+                  <div class="rlabel">resolved</div>
+                  <div class="rval"><b>instagram</b> · profile · <b>some.user</b></div>
+                </div>
+                <span class="est">~2m</span>
+              </div>
+              <button class="btn primary block">Queue order</button>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head"><h2>Providers</h2><span class="hint">/healthz</span></div>
+            <div class="providers">
+              <div class="provider">
+                <span class="dot"></span>
+                <div>
+                  <div class="p-name">manual</div>
+                  <div class="p-desc">operator fulfilment</div>
+                </div>
+                <div class="p-state"><span class="badge ok">healthy</span></div>
+              </div>
+              <div class="provider">
+                <span class="dot" style="background:#5d6980;box-shadow:none"></span>
+                <div>
+                  <div class="p-name">http</div>
+                  <div class="p-desc">vendor API</div>
+                </div>
+                <div class="p-state"><span class="badge idle">not configured</span></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head"><h2>Platform mix</h2><span class="hint">last 24h</span></div>
+            <div class="mix">
+              <div class="mix-row"><span class="lbl">Instagram</span><span class="bar"><i style="width:38%;background:#ee2a7b"></i></span><span class="val">38%</span></div>
+              <div class="mix-row"><span class="lbl">TikTok</span><span class="bar"><i style="width:24%;background:#2dd4bf"></i></span><span class="val">24%</span></div>
+              <div class="mix-row"><span class="lbl">YouTube</span><span class="bar"><i style="width:18%;background:#f87171"></i></span><span class="val">18%</span></div>
+              <div class="mix-row"><span class="lbl">X</span><span class="bar"><i style="width:12%;background:#cbd5e1"></i></span><span class="val">12%</span></div>
+              <div class="mix-row"><span class="lbl">Facebook</span><span class="bar"><i style="width:8%;background:#60a5fa"></i></span><span class="val">8%</span></div>
+            </div>
+          </section>
+
+          <div class="footnote">Static mockup · figures illustrative · maps to <b>/orders</b>, <b>/stats</b>, <b>/services</b>.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+</body>
+</html>
