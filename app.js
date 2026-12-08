@@ -1187,10 +1187,50 @@ function paintServiceList() {
 
 /* --------------------------------------------------------------- new order */
 function newOrderView() {
+  const user = currentUser();
+  const userOrders = user ? ordersFor(user.username) : [];
+  const spent = userOrders
+    .filter((o) => o.status !== "Canceled" && o.status !== "Refunded")
+    .reduce((sum, o) => sum + o.charge, 0);
+  const balance = user ? user.balance : 0;
+  const serviceCount = DATA.categories.reduce((total, cat) => total + cat.services.length, 0);
+
   return (
     '<div class="space-y-5">' +
     '<header><h1 class="text-xl font-extrabold tracking-tight text-[#0F172A] sm:text-2xl">New Order</h1>' +
     '<p class="mt-1 text-sm text-slate-500">Pick a service, paste your link and we start within minutes.</p></header>' +
+
+    '<div class="grid gap-4 sm:grid-cols-3">' +
+    '<div class="flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">' +
+    '<div class="flex-1 p-5">' +
+    '<div class="flex items-start justify-between gap-3">' +
+    '<span class="grid h-10 w-10 place-items-center rounded-xl bg-blue-50 text-blue-600"><i class="fa-solid fa-wallet"></i></span>' +
+    '<span class="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">Account</span></div>' +
+    '<div class="mt-3 text-2xl font-extrabold tracking-tight text-ink">' + money(balance) + "</div>" +
+    '<div class="text-xs font-medium text-slate-500">Account Balance</div></div>' +
+    '<button type="button" data-action="demo" data-message="Deposits are mocked in this prototype." class="flex w-full items-center justify-center gap-1.5 bg-blue-50 py-2.5 text-xs font-bold text-blue-700 transition hover:bg-blue-100">Add Funds <i class="fa-solid fa-arrow-right text-[10px]"></i></button>' +
+    "</div>" +
+
+    '<div class="flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">' +
+    '<div class="flex-1 p-5">' +
+    '<div class="flex items-start justify-between gap-3">' +
+    '<span class="grid h-10 w-10 place-items-center rounded-xl bg-emerald-50 text-emerald-600"><i class="fa-solid fa-receipt"></i></span>' +
+    '<span class="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">History</span></div>' +
+    '<div class="mt-3 text-2xl font-extrabold tracking-tight text-ink">' + whole(userOrders.length) + "</div>" +
+    '<div class="text-xs font-medium text-slate-500">My Orders</div></div>' +
+    '<a href="#orders" class="flex w-full items-center justify-center gap-1.5 bg-emerald-50 py-2.5 text-xs font-bold text-emerald-700 transition hover:bg-emerald-100">See Orders <i class="fa-solid fa-arrow-right text-[10px]"></i></a>' +
+    "</div>" +
+
+    '<div class="flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">' +
+    '<div class="flex-1 p-5">' +
+    '<div class="flex items-start justify-between gap-3">' +
+    '<span class="grid h-10 w-10 place-items-center rounded-xl bg-rose-50 text-rose-600"><i class="fa-solid fa-coins"></i></span>' +
+    '<span class="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">Lifetime</span></div>' +
+    '<div class="mt-3 text-2xl font-extrabold tracking-tight text-ink">' + money(spent) + "</div>" +
+    '<div class="text-xs font-medium text-slate-500">Total Spent</div></div>' +
+    '<a href="#invoice" class="flex w-full items-center justify-center gap-1.5 bg-rose-50 py-2.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100">View Invoices <i class="fa-solid fa-arrow-right text-[10px]"></i></a>' +
+    "</div>" +
+    "</div>" +
 
     '<div id="noPreselectBar" class="hidden items-center gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3">' +
     '<i class="fa-solid fa-circle-info text-blue-500"></i>' +
@@ -1201,19 +1241,49 @@ function newOrderView() {
     '<div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">' +
 
     '<form id="newOrderForm" class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6">' +
+    '<div class="flex gap-1 rounded-full bg-slate-100 p-1.5">' +
+    '<button type="button" data-no-tab="order" class="flex-1 rounded-full bg-white px-3 py-2 text-xs font-bold text-blue-600 shadow-sm transition sm:text-sm">New Order</button>' +
+    '<button type="button" data-no-tab="search" class="flex-1 rounded-full px-3 py-2 text-xs font-semibold text-slate-500 transition hover:text-slate-700 sm:text-sm">Search</button>' +
+    '<button type="button" data-no-tab="bulk" class="flex-1 rounded-full px-3 py-2 text-xs font-semibold text-slate-500 transition hover:text-slate-700 sm:text-sm">Bulk Order</button>' +
+    "</div>" +
+
+    '<div data-no-panel="order" class="mt-5">' +
     '<div class="grid gap-4 sm:grid-cols-2">' +
     '<label class="block"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Platform</span>' +
     '<select id="noPlatform" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-300 focus:ring-4 focus:ring-blue-50"></select></label>' +
-    '<label class="block"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Category</span>' +
-    '<select id="noCategory" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-300 focus:ring-4 focus:ring-blue-50"></select></label>' +
-    '<label class="block sm:col-span-2"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Service</span>' +
-    '<select id="noService" disabled class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-300 focus:ring-4 focus:ring-blue-50 disabled:bg-slate-50 disabled:text-slate-400"></select></label>' +
+
+    '<div class="block"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Category</span>' +
+    '<div class="relative" data-picker="cat">' +
+    '<select id="noCategory" class="hidden"></select>' +
+    '<button type="button" id="catButton" class="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left text-sm outline-none focus:border-blue-300 focus:ring-4 focus:ring-blue-50">' +
+    '<span id="catButtonLabel" class="min-w-0 flex-1 truncate text-slate-400">Select category</span>' +
+    '<i class="fa-solid fa-chevron-down shrink-0 text-[10px] text-slate-400"></i></button>' +
+    '<div id="catPanel" class="absolute left-0 right-0 z-30 mt-2 hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">' +
+    '<div class="border-b border-slate-100 p-2">' +
+    '<input id="catSearch" type="search" placeholder="Search categories…" class="w-full rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs text-slate-700 outline-none focus:border-blue-300 focus:bg-white"></div>' +
+    '<div id="catList" class="max-h-60 overflow-y-auto p-1.5"></div></div></div></div>' +
+
+    '<div class="block sm:col-span-2"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Service</span>' +
+    '<div class="relative" data-picker="svc">' +
+    '<select id="noService" class="hidden"></select>' +
+    '<button type="button" id="svcButton" disabled class="flex w-full items-start gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left outline-none focus:border-blue-300 focus:ring-4 focus:ring-blue-50 disabled:cursor-not-allowed disabled:bg-slate-50">' +
+    '<span id="svcButtonLabel" class="min-w-0 flex-1 text-xs text-slate-400">Choose a category first</span>' +
+    '<i class="fa-solid fa-chevron-down mt-1 shrink-0 text-[10px] text-slate-400"></i></button>' +
+    '<div id="svcPanel" class="absolute left-0 right-0 z-30 mt-2 hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">' +
+    '<div class="border-b border-slate-100 p-2">' +
+    '<input id="svcSearch" type="search" placeholder="Search services by name or ID…" class="w-full rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs text-slate-700 outline-none focus:border-blue-300 focus:bg-white"></div>' +
+    '<div id="svcList" class="max-h-72 overflow-y-auto p-1.5"></div></div></div></div>' +
+
     '<label class="block sm:col-span-2"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Link</span>' +
     '<input id="noLink" type="text" placeholder="https://www.instagram.com/p/…" class="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50">' +
     '<span id="noLinkError" class="mt-1.5 hidden text-xs font-medium text-rose-500"></span></label>' +
+
+    '<div class="block sm:col-span-2"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Average completion time</span>' +
+    '<div id="noAvgTime" class="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm font-semibold text-slate-600">—</div></div>' +
+
     '<label class="block"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Quantity</span>' +
-    '<input id="noQty" type="number" disabled class="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50 disabled:bg-slate-50 disabled:text-slate-400">' +
-    '<span id="noQtyHint" class="mt-1.5 block text-xs text-slate-400">Select a service to see the limits</span></label>' +
+    '<input id="noQty" type="number" disabled placeholder="Select a service" class="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50 disabled:bg-slate-50 disabled:text-slate-400">' +
+    '<span id="noQtyHint" class="mt-1.5 block text-right text-[11px] font-semibold text-blue-600"></span></label>' +
     '<div><span class="mb-1.5 block text-xs font-semibold text-slate-500">Charge</span>' +
     '<div id="noCharge" class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm font-bold text-amber-600">$0.00</div>' +
     '<span class="mt-1.5 block text-xs text-slate-400">Balance: <span id="noBalance" class="font-semibold text-slate-600">$0.00</span></span></div>' +
@@ -1221,6 +1291,27 @@ function newOrderView() {
     '<div id="noError" class="mt-4 hidden rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600"></div>' +
     '<button id="noPlaceOrder" type="submit" disabled class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300">' +
     '<i class="fa-solid fa-bolt text-xs"></i>Place Order</button>' +
+    "</div>" +
+
+    '<div data-no-panel="search" class="mt-5 hidden">' +
+    '<label class="relative block">' +
+    '<i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-400"></i>' +
+    '<input id="noSearch" type="search" placeholder="Search by service name or ID" class="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2.5 pl-9 pr-3 text-sm text-slate-700 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50">' +
+    "</label>" +
+    '<div id="noSearchResults" class="mt-3 max-h-[420px] space-y-2 overflow-y-auto pr-1"></div>' +
+    "</div>" +
+
+    '<div data-no-panel="bulk" class="mt-5 hidden">' +
+    '<label for="bulkInput" class="block text-xs font-semibold text-slate-500">Orders <span class="font-normal text-slate-400">— service ID | link | quantity</span></label>' +
+    '<textarea id="bulkInput" rows="6" spellcheck="false" placeholder="service ID | link | quantity"' +
+    ' class="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 font-mono text-xs leading-6 text-slate-700 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"></textarea>' +
+    '<p class="mt-1.5 text-[11px] text-slate-400">Service IDs are shown in Browse Services. Every line is checked first — if one line fails, nothing is ordered.</p>' +
+    '<ul id="bulkErrors" class="mt-3 hidden space-y-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-600"></ul>' +
+    '<div class="mt-3 flex flex-wrap items-center gap-3">' +
+    '<span class="text-xs text-slate-400">Balance: <span id="bulkBalance" class="font-semibold text-slate-600">$0.00</span></span>' +
+    '<button type="button" id="bulkSubmit" class="ml-auto inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700">' +
+    '<i class="fa-solid fa-list-check text-xs"></i>Submit bulk order</button>' +
+    "</div></div>" +
     "</form>" +
 
     '<aside class="space-y-4 lg:sticky lg:top-24">' +
@@ -1235,24 +1326,6 @@ function newOrderView() {
     '<li class="flex gap-2"><span class="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-500">3</span>Check the charge and submit.</li>' +
     "</ol></div></section></aside>" +
     "</div>" +
-
-    '<section class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">' +
-    '<button type="button" id="bulkToggle" class="flex w-full items-center gap-3 px-5 py-4 text-left">' +
-    '<span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-600"><i class="fa-solid fa-layer-group text-sm"></i></span>' +
-    '<span class="min-w-0"><span class="block text-sm font-bold text-ink">Bulk order</span>' +
-    '<span class="block text-xs text-slate-400">Submit several links at once — one order per line</span></span>' +
-    '<i id="bulkChevron" class="fa-solid fa-chevron-down ml-auto text-xs text-slate-400 transition"></i></button>' +
-    '<div id="bulkBody" class="hidden border-t border-slate-100 px-5 py-4">' +
-    '<label for="bulkInput" class="block text-xs font-semibold text-slate-500">Orders <span class="font-normal text-slate-400">— service ID | link | quantity</span></label>' +
-    '<textarea id="bulkInput" rows="5" spellcheck="false" placeholder="service ID | link | quantity"' +
-    ' class="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 font-mono text-xs leading-6 text-slate-700 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"></textarea>' +
-    '<p class="mt-1.5 text-[11px] text-slate-400">Service IDs are shown in Browse Services. Every line is checked first — if one line fails, nothing is ordered.</p>' +
-    '<ul id="bulkErrors" class="mt-3 hidden space-y-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-600"></ul>' +
-    '<div class="mt-3 flex flex-wrap items-center gap-3">' +
-    '<span class="text-xs text-slate-400">Balance: <span id="bulkBalance" class="font-semibold text-slate-600">$0.00</span></span>' +
-    '<button type="button" id="bulkSubmit" class="ml-auto inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700">' +
-    '<i class="fa-solid fa-list-check text-xs"></i>Submit bulk order</button>' +
-    "</div></div></section>" +
     "</div>"
   );
 }
@@ -1296,6 +1369,30 @@ function renderSelectedService() {
     miniStat("Rate", money(svc.rate) + " / 1000") +
     miniStat("Limits", whole(svc.min) + "–" + whole(svc.max)) +
     "</div>";
+}
+
+function serviceFullText(svc) {
+  return (
+    "ID - " + svc.id + " " + svc.name +
+    " | Start: " + svc.avg +
+    " | " + (svc.guaranteed ? "Refill: 30 days" : "No refill") +
+    " | Min " + whole(svc.min) + " - Max " + whole(svc.max) +
+    " | " + money(svc.rate) + " per 1000"
+  );
+}
+
+function serviceLabelHtml(svc) {
+  return (
+    '<span class="font-semibold text-ink">' + escapeHtml(svc.name) + "</span>" +
+    '<span class="text-slate-500"> | Start: ' + escapeHtml(svc.avg) + " | " +
+    (svc.guaranteed ? "Refill: 30 days" : "No refill") +
+    " | Min " + whole(svc.min) + " - Max " + whole(svc.max) + ' | <span class="font-semibold text-amber-600">' +
+    money(svc.rate) + " per 1000</span></span>"
+  );
+}
+
+function serviceBadgeHtml(svc) {
+  return '<span class="mr-1.5 inline-flex items-center rounded-md bg-blue-50 px-1.5 py-0.5 align-middle text-[10px] font-bold text-blue-600">ID ' + svc.id + "</span>";
 }
 
 function parseBulkLine(text) {
@@ -1355,40 +1452,216 @@ function renderBulkErrors(errors) {
   host.classList.remove("hidden");
 }
 
+let newOrderAbort = null;
+
 function setupNewOrder() {
   const platformSelect = $("noPlatform");
   const categorySelect = $("noCategory");
   const serviceSelect = $("noService");
-  if (!platformSelect) return;
+  const form = $("newOrderForm");
+  if (!platformSelect || !categorySelect || !serviceSelect || !form) return;
+
+  if (newOrderAbort) newOrderAbort.abort();
+  newOrderAbort = new AbortController();
+  const signal = newOrderAbort.signal;
 
   const prefill = window.__prefillService || null;
   window.__prefillService = null;
 
-  const platformIds = DATA.platforms.filter((p) => DATA.categoriesFor(p.id).length);
-  platformSelect.innerHTML = platformIds
-    .map((p) => '<option value="' + p.id + '">' + escapeHtml(p.name) + "</option>")
-    .join("");
-  platformSelect.value =
-    prefill && platformIds.some((p) => p.id === prefill.platform) ? prefill.platform : platformIds[0].id;
+  const catButton = $("catButton");
+  const catPanel = $("catPanel");
+  const catList = $("catList");
+  const catSearch = $("catSearch");
+  const catButtonLabel = $("catButtonLabel");
+  const svcButton = $("svcButton");
+  const svcPanel = $("svcPanel");
+  const svcList = $("svcList");
+  const svcSearch = $("svcSearch");
+  const svcButtonLabel = $("svcButtonLabel");
+  const serviceCount = DATA.categories.reduce((total, cat) => total + cat.services.length, 0);
 
-  function fillCategories(selectedCategory, selectedService) {
-    const cats = DATA.categoriesFor(platformSelect.value);
-    categorySelect.innerHTML = '<option value="">Select category</option>' +
-      cats.map((c) => '<option value="' + c.id + '">' + escapeHtml(c.name) + " — " + escapeHtml(c.tag) + "</option>").join("");
-    categorySelect.value = selectedCategory && cats.some((c) => c.id === selectedCategory) ? selectedCategory : "";
-    fillServices(selectedService);
+  /* ------------------------------------------------------------- tab bar */
+  const TAB_ACTIVE = "flex-1 rounded-full bg-white px-3 py-2 text-xs font-bold text-blue-600 shadow-sm transition sm:text-sm";
+  const TAB_IDLE = "flex-1 rounded-full px-3 py-2 text-xs font-semibold text-slate-500 transition hover:text-slate-700 sm:text-sm";
+
+  function setTab(name) {
+    document.querySelectorAll("[data-no-tab]").forEach((btn) => {
+      btn.className = btn.dataset.noTab === name ? TAB_ACTIVE : TAB_IDLE;
+    });
+    document.querySelectorAll("[data-no-panel]").forEach((panel) => {
+      panel.classList.toggle("hidden", panel.dataset.noPanel !== name);
+    });
+    if (name === "search") {
+      const input = $("noSearch");
+      if (input) input.focus();
+    }
   }
 
-  function fillServices(selectedService) {
+  document.querySelectorAll("[data-no-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => setTab(btn.dataset.noTab));
+  });
+
+  /* --------------------------------------------------- category dropdown */
+  function renderCategoryList(query) {
+    if (!catList) return;
+    const q = String(query || "").trim().toLowerCase();
+    const cats = DATA.categoriesFor(platformSelect.value).filter((cat) => !q || cat.name.toLowerCase().includes(q));
+
+    if (!cats.length) {
+      catList.innerHTML = '<p class="px-3 py-6 text-center text-xs text-slate-400">No categories match</p>';
+      return;
+    }
+
+    catList.innerHTML = cats.map((cat) => {
+      const platform = DATA.platformById(cat.platform);
+      const active = categorySelect.value === cat.id;
+      return (
+        '<button type="button" data-pick-cat="' + cat.id + '" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ' +
+        (active ? "bg-blue-50" : "hover:bg-slate-50") + '">' +
+        '<span class="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-xs" style="color:' + platform.color + ";background:" + platform.tint + '"><i class="' + platform.icon + '"></i></span>' +
+        '<span class="min-w-0 flex-1"><span class="block truncate text-xs font-semibold text-ink">' + escapeHtml(cat.name) + "</span>" +
+        '<span class="block text-[10px] text-slate-400">' + escapeHtml(cat.tag) + " · " + cat.services.length + " services</span></span>" +
+        (active ? '<i class="fa-solid fa-check text-[10px] text-blue-600"></i>' : "") +
+        "</button>"
+      );
+    }).join("");
+  }
+
+  function openCategoryPanel() {
+    if (!catPanel) return;
+    closePickers();
+    catPanel.classList.remove("hidden");
+    if (catSearch) {
+      catSearch.value = "";
+      renderCategoryList("");
+      catSearch.focus();
+    }
+  }
+
+  if (catButton) {
+    catButton.addEventListener("click", () => {
+      if (catPanel.classList.contains("hidden")) openCategoryPanel();
+      else catPanel.classList.add("hidden");
+    });
+  }
+  if (catSearch) {
+    catSearch.addEventListener("input", () => renderCategoryList(catSearch.value));
+    catSearch.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") e.preventDefault();
+      if (e.key === "Escape") catPanel.classList.add("hidden");
+    });
+  }
+  if (catList) {
+    catList.addEventListener("click", (e) => {
+      const pick = e.target.closest("[data-pick-cat]");
+      if (!pick) return;
+      categorySelect.value = pick.dataset.pickCat;
+      categorySelect.dispatchEvent(new Event("change", { bubbles: true }));
+      catPanel.classList.add("hidden");
+    });
+  }
+
+  /* ---------------------------------------------------- service dropdown */
+  function renderServiceList(query) {
+    if (!svcList) return;
     const cat = DATA.findCategory(categorySelect.value);
-    serviceSelect.disabled = !cat;
-    serviceSelect.innerHTML = '<option value="">' + (cat ? "Select service" : "Choose a category first") + "</option>" +
-      (cat
-        ? cat.services.map((s) => '<option value="' + s.id + '">' + escapeHtml(s.name) + " · " + money(s.rate) + " / 1000</option>").join("")
-        : "");
-    serviceSelect.value =
-      selectedService && cat && cat.services.some((s) => s.id === Number(selectedService)) ? String(selectedService) : "";
-    syncSelection();
+    if (!cat) {
+      svcList.innerHTML = '<p class="px-3 py-6 text-center text-xs text-slate-400">Choose a category first</p>';
+      return;
+    }
+
+    const q = String(query || "").trim().toLowerCase();
+    const services = cat.services.filter((svc) => !q || svc.name.toLowerCase().includes(q) || String(svc.id).includes(q));
+
+    if (!services.length) {
+      svcList.innerHTML = '<p class="px-3 py-6 text-center text-xs text-slate-400">No services match</p>';
+      return;
+    }
+
+    svcList.innerHTML = services.map((svc) => {
+      const active = serviceSelect.value === String(svc.id);
+      return (
+        '<button type="button" data-pick-svc="' + svc.id + '" class="block w-full rounded-xl px-2.5 py-2 text-left transition ' +
+        (active ? "bg-blue-50" : "hover:bg-slate-50") + '">' +
+        '<span class="flex items-start gap-2">' +
+        '<span class="mt-0.5 shrink-0 rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-600">ID ' + svc.id + "</span>" +
+        '<span class="min-w-0 flex-1 text-[11px] leading-relaxed">' + serviceLabelHtml(svc) + "</span>" +
+        "</span></button>"
+      );
+    }).join("");
+  }
+
+  function openServicePanel() {
+    if (!svcPanel) return;
+    closePickers();
+    svcPanel.classList.remove("hidden");
+    if (svcSearch) {
+      svcSearch.value = "";
+      renderServiceList("");
+      svcSearch.focus();
+    } else {
+      renderServiceList("");
+    }
+  }
+
+  if (svcButton) {
+    svcButton.addEventListener("click", () => {
+      if (!categorySelect.value) {
+        openCategoryPanel();
+        return;
+      }
+      if (svcPanel.classList.contains("hidden")) openServicePanel();
+      else svcPanel.classList.add("hidden");
+    });
+  }
+  if (svcSearch) {
+    svcSearch.addEventListener("input", () => renderServiceList(svcSearch.value));
+    svcSearch.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") e.preventDefault();
+      if (e.key === "Escape") svcPanel.classList.add("hidden");
+    });
+  }
+  if (svcList) {
+    svcList.addEventListener("click", (e) => {
+      const pick = e.target.closest("[data-pick-svc]");
+      if (!pick) return;
+      serviceSelect.value = pick.dataset.pickSvc;
+      serviceSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      svcPanel.classList.add("hidden");
+    });
+  }
+
+  function closePickers() {
+    if (catPanel) catPanel.classList.add("hidden");
+    if (svcPanel) svcPanel.classList.add("hidden");
+  }
+
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("[data-picker]")) closePickers();
+  }, { signal });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closePickers();
+  }, { signal });
+
+  /* ---------------------------------------------------------- selection */
+  function syncPickerLabels() {
+    const cat = DATA.findCategory(categorySelect.value);
+    if (catButtonLabel) {
+      catButtonLabel.textContent = cat ? cat.name + " — " + cat.tag : "Select category";
+      catButtonLabel.className = "min-w-0 flex-1 truncate " + (cat ? "text-slate-700" : "text-slate-400");
+    }
+
+    const svc = selectedServiceFromForm();
+    if (svcButton) svcButton.disabled = !categorySelect.value;
+    if (svcButtonLabel) {
+      if (svc) {
+        svcButtonLabel.className = "min-w-0 flex-1 text-[11px] leading-relaxed";
+        svcButtonLabel.innerHTML = serviceBadgeHtml(svc) + serviceLabelHtml(svc);
+      } else {
+        svcButtonLabel.className = "min-w-0 flex-1 text-xs text-slate-400";
+        svcButtonLabel.textContent = categorySelect.value ? "Select service" : "Choose a category first";
+      }
+    }
   }
 
   function syncSelection() {
@@ -1403,16 +1676,24 @@ function setupNewOrder() {
       qtyInput.min = svc.min;
       qtyInput.max = svc.max;
       const current = Number(qtyInput.value);
-      if (!Number.isFinite(current) || current < svc.min || current > svc.max) qtyInput.value = svc.min;
-      $("noQtyHint").textContent = "Min " + whole(svc.min) + " · Max " + whole(svc.max) + " · " + svc.avg + " start";
+      if (qtyInput.value !== "" && (!Number.isFinite(current) || current < svc.min || current > svc.max)) {
+        qtyInput.value = "";
+      }
+      const range = "Min: " + whole(svc.min) + " - Max: " + whole(svc.max);
+      qtyInput.placeholder = range;
+      if ($("noQtyHint")) $("noQtyHint").textContent = range;
+      if ($("noAvgTime")) $("noAvgTime").textContent = svc.avg;
     } else {
       qtyInput.disabled = true;
       qtyInput.value = "";
       qtyInput.removeAttribute("min");
       qtyInput.removeAttribute("max");
-      $("noQtyHint").textContent = "Select a service to see the limits";
+      qtyInput.placeholder = "Select a service";
+      if ($("noQtyHint")) $("noQtyHint").textContent = "";
+      if ($("noAvgTime")) $("noAvgTime").textContent = "—";
     }
 
+    syncPickerLabels();
     renderSelectedService();
     updateCharge();
   }
@@ -1424,6 +1705,26 @@ function setupNewOrder() {
     const user = currentUser();
     if ($("noBalance")) $("noBalance").textContent = money(user ? user.balance : 0);
     if ($("bulkBalance")) $("bulkBalance").textContent = money(user ? user.balance : 0);
+  }
+
+  function fillCategories(selectedCategory, selectedService) {
+    const cats = DATA.categoriesFor(platformSelect.value);
+    categorySelect.innerHTML = '<option value="">Select category</option>' +
+      cats.map((c) => '<option value="' + c.id + '">' + escapeHtml(c.name) + " — " + escapeHtml(c.tag) + "</option>").join("");
+    categorySelect.value = selectedCategory && cats.some((c) => c.id === selectedCategory) ? selectedCategory : "";
+    fillServices(selectedService);
+  }
+
+  function fillServices(selectedService) {
+    const cat = DATA.findCategory(categorySelect.value);
+    serviceSelect.disabled = !cat;
+    serviceSelect.innerHTML = '<option value="">' + (cat ? "Select service" : "Choose a category first") + "</option>" +
+      (cat
+        ? cat.services.map((s) => '<option value="' + s.id + '">' + escapeHtml(serviceFullText(s)) + "</option>").join("")
+        : "");
+    serviceSelect.value =
+      selectedService && cat && cat.services.some((s) => s.id === Number(selectedService)) ? String(selectedService) : "";
+    syncSelection();
   }
 
   function hidePreselectBar() {
@@ -1442,6 +1743,76 @@ function setupNewOrder() {
     bar.classList.add("flex");
   }
 
+  function applyServiceSelection(id) {
+    const svc = DATA.findService(id);
+    if (!svc) return;
+    platformSelect.value = svc.platform;
+    fillCategories(svc.category, svc.id);
+    hidePreselectBar();
+    setTab("order");
+    const link = $("noLink");
+    if (link) {
+      link.scrollIntoView({ block: "center" });
+      link.focus({ preventScroll: true });
+    }
+  }
+
+  /* ------------------------------------------------------- search panel */
+  function renderSearchResults(query) {
+    const host = $("noSearchResults");
+    if (!host) return;
+
+    const q = String(query || "").trim().toLowerCase();
+    if (!q) {
+      host.innerHTML = '<div class="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-xs text-slate-400">Search all ' +
+        serviceCount + " services by name or ID.</div>";
+      return;
+    }
+
+    const matches = [];
+    DATA.categories.forEach((cat) => {
+      cat.services.forEach((svc) => {
+        if (String(svc.id).includes(q) || svc.name.toLowerCase().includes(q)) matches.push(svc);
+      });
+    });
+
+    if (!matches.length) {
+      host.innerHTML = '<div class="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-xs text-slate-400">No services match “' +
+        escapeHtml(query) + "”.</div>";
+      return;
+    }
+
+    host.innerHTML = matches.slice(0, 40).map((svc) => {
+      const platform = DATA.platformById(svc.platform);
+      return (
+        '<button type="button" data-pick-service="' + svc.id + '" class="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left transition hover:border-blue-200 hover:bg-blue-50/40">' +
+        '<span class="shrink-0 rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-600">' + svc.id + "</span>" +
+        '<span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-xs" style="color:' + platform.color + ";background:" + platform.tint + '"><i class="' + platform.icon + '"></i></span>' +
+        '<span class="min-w-0 flex-1"><span class="block truncate text-xs font-semibold text-ink">' + escapeHtml(svc.name) + "</span>" +
+        '<span class="block text-[10px] text-slate-400">' + money(svc.rate) + " per 1000 · " + escapeHtml(svc.avg) + "</span></span>" +
+        '<i class="fa-solid fa-arrow-right text-[10px] text-slate-300"></i></button>'
+      );
+    }).join("");
+  }
+
+  const searchInput = $("noSearch");
+  if (searchInput) {
+    searchInput.addEventListener("input", () => renderSearchResults(searchInput.value));
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") e.preventDefault();
+    });
+    renderSearchResults("");
+  }
+  const searchResults = $("noSearchResults");
+  if (searchResults) {
+    searchResults.addEventListener("click", (e) => {
+      const pick = e.target.closest("[data-pick-service]");
+      if (!pick) return;
+      applyServiceSelection(Number(pick.dataset.pickService));
+    });
+  }
+
+  /* ------------------------------------------------------------- events */
   platformSelect.addEventListener("change", () => {
     hidePreselectBar();
     fillCategories("", "");
@@ -1462,9 +1833,17 @@ function setupNewOrder() {
       hidePreselectBar();
       categorySelect.value = "";
       fillServices("");
-      categorySelect.focus();
+      if (catButton) catButton.focus();
     });
   }
+
+  /* ------------------------------------------------------ initial state */
+  const platformIds = DATA.platforms.filter((p) => DATA.categoriesFor(p.id).length);
+  platformSelect.innerHTML = platformIds
+    .map((p) => '<option value="' + p.id + '">' + escapeHtml(p.name) + "</option>")
+    .join("");
+  platformSelect.value =
+    prefill && platformIds.some((p) => p.id === prefill.platform) ? prefill.platform : platformIds[0].id;
 
   fillCategories(prefill ? prefill.category : "", prefill ? prefill.serviceId : "");
 
@@ -1486,30 +1865,18 @@ function setupNewOrder() {
     }
   }
 
-  const bulkToggle = $("bulkToggle");
-  if (bulkToggle) {
-    bulkToggle.addEventListener("click", () => {
-      const body = $("bulkBody");
-      body.classList.toggle("hidden");
-      const open = !body.classList.contains("hidden");
-      $("bulkChevron").classList.toggle("rotate-180", open);
-      if (!open) return;
-
-      updateCharge();
-      const input = $("bulkInput");
-      const first = DATA.categories[0] && DATA.categories[0].services[0];
-      const second = DATA.categories[1] && DATA.categories[1].services[0];
-      if (first && second) {
-        input.placeholder =
-          first.id + " | https://www.instagram.com/p/C7xK2mNqR4t/ | " + first.min + "\n" +
-          second.id + " | https://www.instagram.com/p/C8bL9vQpW2s/ | " + second.min;
-      }
-      input.focus();
-    });
-  }
-
+  /* ---------------------------------------------------------- bulk tab */
   const bulkInput = $("bulkInput");
-  if (bulkInput) bulkInput.addEventListener("input", () => renderBulkErrors([]));
+  if (bulkInput) {
+    bulkInput.addEventListener("input", () => renderBulkErrors([]));
+    const first = DATA.categories[0] && DATA.categories[0].services[0];
+    const second = DATA.categories[1] && DATA.categories[1].services[0];
+    if (first && second) {
+      bulkInput.placeholder =
+        first.id + " | https://www.instagram.com/p/C7xK2mNqR4t/ | " + first.min + "\n" +
+        second.id + " | https://www.instagram.com/p/C8bL9vQpW2s/ | " + second.min;
+    }
+  }
 
   const bulkSubmit = $("bulkSubmit");
   if (bulkSubmit) {
@@ -1555,14 +1922,13 @@ function setupNewOrder() {
       refreshBalance();
       $("bulkInput").value = "";
       renderBulkErrors([]);
-      $("bulkBody").classList.add("hidden");
-      $("bulkChevron").classList.remove("rotate-180");
       toast(result.orders.length + (result.orders.length === 1 ? " order placed" : " orders placed"), "success");
       location.hash = "#orders";
     });
   }
 
-  $("newOrderForm").addEventListener("submit", (e) => {
+  /* ------------------------------------------------------- place order */
+  form.addEventListener("submit", (e) => {
     e.preventDefault();
     const svc = selectedServiceFromForm();
     const errorBox = $("noError");

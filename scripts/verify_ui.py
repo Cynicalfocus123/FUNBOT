@@ -267,11 +267,52 @@ def main() -> int:
 
         # -------------------------------------------------------- new order
         cdp.js("location.hash = '#new-order'")
-        time.sleep(0.8)
+        time.sleep(0.9)
         check("platform select populated", cdp.js("document.getElementById('noPlatform').options.length") > 10)
+        view_text = cdp.js("document.getElementById('view').textContent") or ""
+        check("summary cards rendered", all(label in view_text for label in ["Account Balance", "My Orders", "Total Spent"]))
+        check("tabs rendered", cdp.js("document.querySelectorAll('[data-no-tab]').length") == 3)
         check("empty summary before selection",
               cdp.js("document.getElementById('noSummary').textContent.includes('Choose a category and service')"))
         check("place button disabled until service", cdp.js("document.getElementById('noPlaceOrder').disabled"))
+
+        # custom category + service dropdowns
+        cdp.js("document.getElementById('catButton').click()")
+        time.sleep(0.3)
+        check("category dropdown opens", cdp.js("!document.getElementById('catPanel').classList.contains('hidden')"))
+        check("category list populated", cdp.js("document.querySelectorAll('#catList [data-pick-cat]').length") > 3)
+        cdp.js("const s=document.getElementById('catSearch'); s.value='followers'; s.dispatchEvent(new Event('input',{bubbles:true}));")
+        time.sleep(0.2)
+        check("category search filters", cdp.js("document.querySelectorAll('#catList [data-pick-cat]').length") < 10)
+        cdp.js("document.querySelector('#catList [data-pick-cat]').click()")
+        time.sleep(0.3)
+        check("category applied", cdp.js("document.getElementById('catButtonLabel').textContent.includes('Followers')"))
+        check("service picker enabled", cdp.js("!document.getElementById('svcButton').disabled"))
+
+        cdp.js("document.getElementById('svcButton').click()")
+        time.sleep(0.3)
+        check("service dropdown opens", cdp.js("!document.getElementById('svcPanel').classList.contains('hidden')"))
+        check("service rows show full text", cdp.js("document.getElementById('svcList').textContent.includes('per 1000')"))
+        cdp.js("document.querySelector('#svcList [data-pick-svc]').click()")
+        time.sleep(0.3)
+        check("service label carries badge",
+              cdp.js("document.getElementById('svcButtonLabel').textContent.includes('ID ') && document.getElementById('svcButtonLabel').textContent.includes('per 1000')"))
+        check("average completion box filled", cdp.js("document.getElementById('noAvgTime').textContent !== '—'"))
+        check("qty placeholder lists limits", cdp.js("document.getElementById('noQty').placeholder.includes('Min:')"))
+        check("qty hint blue and right aligned",
+              cdp.js("getComputedStyle(document.getElementById('noQtyHint')).color === 'rgb(37, 99, 235)' && getComputedStyle(document.getElementById('noQtyHint')).textAlign === 'right'"))
+
+        # search tab
+        cdp.js("document.querySelector('[data-no-tab=\"search\"]').click()")
+        time.sleep(0.3)
+        check("search tab visible", cdp.js("!document.querySelector('[data-no-panel=\"search\"]').classList.contains('hidden')"))
+        cdp.js("const q=document.getElementById('noSearch'); q.value='views'; q.dispatchEvent(new Event('input',{bubbles:true}));")
+        time.sleep(0.3)
+        check("search results rendered", cdp.js("document.querySelectorAll('#noSearchResults [data-pick-service]').length") > 5)
+        cdp.js("document.querySelector('#noSearchResults [data-pick-service]').click()")
+        time.sleep(0.5)
+        check("search selection returns to order tab", cdp.js("!document.querySelector('[data-no-panel=\"order\"]').classList.contains('hidden')"))
+        check("search selection focuses link", cdp.js("document.activeElement && document.activeElement.id === 'noLink'"))
 
         # Buy from Browse Services -> preselection bar, populated summary, focused link
         cdp.js("location.hash = '#services'")
@@ -281,14 +322,18 @@ def main() -> int:
         check("preselection bar visible", cdp.js("!document.getElementById('noPreselectBar').classList.contains('hidden')"))
         check("preselection names service", cdp.js("document.getElementById('noPreselectName').textContent.length > 3"))
         check("summary shows selected service", cdp.js("document.getElementById('noSummary').textContent.includes('Service ID')"))
-        check("charge calculated", cdp.js("document.getElementById('noCharge').textContent") != "$0.00")
         check("link field focused", cdp.js("document.activeElement && document.activeElement.id === 'noLink'"))
         check("place button enabled", cdp.js("!document.getElementById('noPlaceOrder').disabled"))
         cdp.js("""
+          const qty = document.getElementById('noQty');
+          qty.value = qty.min;
+          qty.dispatchEvent(new Event('input', {bubbles:true}));
           const link = document.getElementById('noLink');
           link.value = 'https://www.instagram.com/p/PLACEHOLDER/';
           link.dispatchEvent(new Event('input', {bubbles:true}));
         """)
+        time.sleep(0.3)
+        check("charge calculated", cdp.js("document.getElementById('noCharge').textContent") != "$0.00")
         cdp.screenshot("06-dashboard-new-order.png")
 
         balance_before = cdp.js("document.getElementById('balanceDisplay').textContent")
@@ -302,10 +347,11 @@ def main() -> int:
 
         # ---------------------------------------------------- bulk ordering
         cdp.js("location.hash = '#new-order'")
-        time.sleep(0.7)
-        cdp.js("document.getElementById('bulkToggle').click()")
+        time.sleep(0.8)
+        check("bulk panel hidden by default", cdp.js("document.querySelector('[data-no-panel=\"bulk\"]').classList.contains('hidden')"))
+        cdp.js("document.querySelector('[data-no-tab=\"bulk\"]').click()")
         time.sleep(0.3)
-        check("bulk panel opens", cdp.js("!document.getElementById('bulkBody').classList.contains('hidden')"))
+        check("bulk tab shows panel", cdp.js("!document.querySelector('[data-no-panel=\"bulk\"]').classList.contains('hidden')"))
         cdp.js("""
           const first = DATA.categories[0].services[0];
           const second = DATA.categories[1].services[0];
