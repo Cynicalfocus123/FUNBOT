@@ -1,6 +1,6 @@
 {
   // Claude-style look for this project only (warm dark + coral accent)
-  "workbench.colorTheme": "Default Dark Modern",
+  "workbench.colorTheme": "Dark Modern",
 
   "editor.fontSize": 14,
   "editor.lineHeight": 22,
