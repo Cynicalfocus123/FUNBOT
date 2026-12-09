@@ -4,3 +4,4 @@ __pycache__/
 .env
 test-out.txt
 .pytest_cache/
+.claude/

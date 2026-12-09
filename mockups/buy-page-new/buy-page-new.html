@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Buy Social Media Services · MSTAR Panel</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: { DEFAULT: "#2563EB", 50: "#EFF6FF", 100: "#DBEAFE", 600: "#1D4ED8", 700: "#1E40AF" },
+            accent: { DEFAULT: "#F59E0B", 50: "#FFFBEB", 100: "#FEF3C7", 600: "#D97706" },
+            surface: "#F7F8FA",
+            ink: "#0F172A"
+          },
+          fontFamily: { sans: ['"Plus Jakarta Sans"', "system-ui", "sans-serif"] },
+          boxShadow: {
+            soft: "0 10px 40px -18px rgba(15,23,42,.22)",
+            card: "0 1px 2px rgba(15,23,42,.04), 0 18px 50px -26px rgba(15,23,42,.3)"
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body data-page="service" data-title="Buy services" class="bg-white font-sans text-slate-600 antialiased">
+
+  <!-- ============================== header ============================== -->
+  <header class="border-b border-slate-100 bg-white/90 backdrop-blur">
+    <div class="mx-auto flex h-[72px] max-w-6xl items-center gap-4 px-4 sm:px-6 lg:px-8">
+      <a href="index.html" class="flex items-center gap-2.5">
+        <span class="grid h-10 w-10 place-items-center rounded-xl bg-brand text-lg font-extrabold text-white shadow-sm">M</span>
+        <span class="text-lg font-extrabold tracking-tight text-ink" data-brand>MSTAR Panel</span>
+      </a>
+      <a href="index.html#services" class="ml-4 hidden text-sm font-medium text-slate-500 hover:text-brand sm:block">
+        <i class="fa-solid fa-arrow-left mr-1.5 text-xs"></i>All services
+      </a>
+      <div id="authShortcut" class="ml-auto flex items-center gap-2"></div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-6xl px-4 pb-20 pt-10 sm:px-6 lg:px-8">
+
+    <!-- ============================== hero ============================== -->
+    <section class="mx-auto max-w-3xl text-center">
+      <nav class="flex items-center justify-center gap-2 text-xs text-slate-400">
+        <a href="index.html" class="hover:text-brand">Home</a>
+        <i class="fa-solid fa-chevron-right text-[8px]"></i>
+        <a href="index.html#services" class="hover:text-brand">Services</a>
+        <i class="fa-solid fa-chevron-right text-[8px]"></i>
+        <span class="font-medium text-slate-500">Checkout</span>
+      </nav>
+
+      <h1 id="svcTitle" class="mt-6 text-[38px] font-extrabold leading-[1.08] tracking-tight text-ink sm:text-[52px]">Buy service</h1>
+      <p id="svcSub" class="mt-3 text-sm font-semibold text-blue-600">Instant delivery</p>
+      <p id="svcDesc" class="mx-auto mt-4 max-w-2xl text-[15px] leading-relaxed text-slate-500"></p>
+
+      <div class="mt-7 flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-sm font-medium text-slate-600">
+        <span class="inline-flex items-center gap-2"><i class="fa-solid fa-shield-halved text-emerald-500"></i>Privacy Protected</span>
+        <span class="inline-flex items-center gap-2"><i class="fa-solid fa-headset text-blue-500"></i>24/7 Support</span>
+        <span class="inline-flex items-center gap-2"><i class="fa-solid fa-circle-check text-emerald-500"></i>Delivery Guaranteed</span>
+        <span class="inline-flex items-center gap-2"><i class="fa-solid fa-bolt text-amber-500"></i>Instant Start</span>
+      </div>
+    </section>
+
+    <section class="mx-auto mt-10 max-w-3xl rounded-3xl border border-slate-200/80 bg-white p-5 shadow-card sm:p-7">
+      <h2 class="text-base font-extrabold text-ink">Place your order</h2>
+      <p class="mt-1 text-xs text-slate-500">Choose a service, paste your link and type the amount you want.</p>
+
+      <div class="mt-5 grid gap-4 sm:grid-cols-2">
+        <label class="block min-w-0"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Platform</span>
+          <select id="pf" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-300 focus:ring-4 focus:ring-blue-50"></select></label>
+
+        <div class="min-w-0"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Category</span>
+          <div class="relative" data-picker>
+            <button type="button" id="catBtn" class="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left text-sm outline-none focus:border-blue-300 focus:ring-4 focus:ring-blue-50"><span class="min-w-0 flex-1 truncate" id="catLabel"></span><i class="fa-solid fa-chevron-down text-[10px] text-slate-400"></i></button>
+            <div id="catPanel" class="absolute inset-x-0 z-30 mt-2 hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"><div class="border-b border-slate-100 p-2"><input id="catSearch" type="search" placeholder="Search categories…" class="w-full rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs outline-none focus:border-blue-300"></div><div id="catList" class="max-h-60 overflow-y-auto p-1.5"></div></div>
+          </div></div>
+
+        <div class="min-w-0 sm:col-span-2"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Service</span>
+          <div class="relative" data-picker>
+            <button type="button" id="svcBtn" class="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left text-sm outline-none focus:border-blue-300 focus:ring-4 focus:ring-blue-50 disabled:cursor-not-allowed disabled:bg-slate-50"><span class="min-w-0 flex-1" id="svcLabel"></span><i class="fa-solid fa-chevron-down text-[10px] text-slate-400"></i></button>
+            <div id="svcPanel" class="absolute inset-x-0 z-30 mt-2 hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"><div class="border-b border-slate-100 p-2"><input id="svcSearch" type="search" placeholder="Search services by name or ID…" class="w-full rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs outline-none focus:border-blue-300"></div><div id="svcList" class="max-h-72 overflow-y-auto p-1.5"></div></div>
+          </div>
+          <div id="details" class="mt-3 hidden grid-cols-2 gap-3 rounded-xl border border-blue-100 bg-blue-50/50 p-3.5 sm:grid-cols-4"></div></div>
+
+        <label class="block min-w-0 sm:col-span-2"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Link</span>
+          <input id="link" type="text" class="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"></label>
+
+        <div class="min-w-0 sm:col-span-2"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Average completion time</span>
+          <div id="avg" class="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm font-semibold text-slate-600">—</div></div>
+
+        <label class="block min-w-0"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Quantity</span>
+          <input id="qty" type="number" class="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50 disabled:bg-slate-50">
+          <span id="qtyHint" class="mt-1.5 block text-[11px] font-semibold text-blue-600"></span></label>
+        <div class="min-w-0"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Charge</span>
+          <div id="charge" class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm font-bold text-amber-600">$0.00</div>
+          <span id="unit" class="mt-1.5 block text-[11px] text-slate-500"></span></div>
+      </div>
+
+      <button id="buy" type="button" class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3.5 text-sm font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"><i class="fa-solid fa-bolt text-xs"></i>Buy Now</button>
+      <p class="mt-3 text-center text-[11px] text-slate-400">Mockup with sample services and prices</p>
+      <div class="mt-6 grid gap-3 border-t border-slate-100 pt-5 text-center sm:grid-cols-3">
+        <div>
+          <div class="text-xs font-bold text-ink">Average start</div>
+          <div class="text-[11px] text-slate-400">Most orders begin in minutes</div>
+        </div>
+        <div>
+          <div class="text-xs font-bold text-ink">Refill window</div>
+          <div class="text-[11px] text-slate-400">30 days on guaranteed services</div>
+        </div>
+        <div>
+          <div class="text-xs font-bold text-ink">No password</div>
+          <div class="text-[11px] text-slate-400">Only the public link is needed</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== trust row ========================= -->
+    <section class="mx-auto mt-12 grid max-w-3xl gap-4 sm:grid-cols-3">
+      <div class="rounded-2xl border border-slate-200/80 bg-surface p-5">
+        <span class="grid h-9 w-9 place-items-center rounded-xl bg-white text-blue-600 shadow-sm"><i class="fa-solid fa-user-shield text-sm"></i></span>
+        <h3 class="mt-3 text-sm font-bold text-ink">Private by default</h3>
+        <p class="mt-1 text-xs leading-relaxed text-slate-500">We never ask for credentials. Only a public link is required.</p>
+      </div>
+      <div class="rounded-2xl border border-slate-200/80 bg-surface p-5">
+        <span class="grid h-9 w-9 place-items-center rounded-xl bg-white text-emerald-600 shadow-sm"><i class="fa-solid fa-rotate text-sm"></i></span>
+        <h3 class="mt-3 text-sm font-bold text-ink">Guaranteed refill</h3>
+        <p class="mt-1 text-xs leading-relaxed text-slate-500">If a delivery drops inside the window, request a refill in one click.</p>
+      </div>
+      <div class="rounded-2xl border border-slate-200/80 bg-surface p-5">
+        <span class="grid h-9 w-9 place-items-center rounded-xl bg-white text-amber-500 shadow-sm"><i class="fa-solid fa-bolt text-sm"></i></span>
+        <h3 class="mt-3 text-sm font-bold text-ink">Instant activation</h3>
+        <p class="mt-1 text-xs leading-relaxed text-slate-500">Orders enter the queue immediately and start without manual review.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="border-t border-slate-100 bg-white">
+    <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-8 text-xs text-slate-400 sm:px-6 lg:px-8">
+      <span>&copy; 2026 <span data-brand>MSTAR Panel</span>. Fast delivery · Transparent pricing · Refill guarantee.</span>
+      <span class="flex items-center gap-4">
+        <a href="index.html#faq" class="hover:text-brand">FAQ</a>
+        <a href="index.html#reviews" class="hover:text-brand">Why us</a>
+        <a href="auth.html?mode=login" class="hover:text-brand">Log in</a>
+      </span>
+    </div>
+  </footer>
+
+  <script>
+  // Sample data for the mockup only. The real page loads everything from GET /services.
+  const P = {instagram:["Instagram","https://www.instagram.com/yourprofile"], tiktok:["TikTok","https://www.tiktok.com/@yourprofile"], youtube:["YouTube","https://www.youtube.com/@yourchannel"]};
+  const S = [];
+  let id = 1001;
+  for (const p in P) for (const c of (p==="youtube"?["Subscribers","Views","Likes"]:["Followers","Likes","Views"]))
+    for (const [t,price,max,start,refill,avg] of [["Standard",85,100000,"0–2 hours",0,"6 hours"],["High Quality",140,50000,"0–1 hour",30,"9 hours"],["Premium",260,20000,"0–30 minutes",60,"12 hours"]])
+      S.push({id:id++,p,c,name:P[p][0]+" "+c+" – "+t,price,min:100,max,start,refill,avg});
+  const $ = i => document.getElementById(i), n = x => x.toLocaleString("en-US"), usd = c => "$"+(c/100).toFixed(2);
+  let cat = null, svc = null;
+  $("pf").innerHTML = Object.keys(P).map(k=>`<option value="${k}">${P[k][0]}</option>`).join("");
+  const row = (on,inner,attr) => `<button type="button" ${attr} class="block w-full rounded-xl px-3 py-2.5 text-left text-xs ${on?"bg-blue-50 text-blue-700":"text-slate-600 hover:bg-slate-50"}">${inner}</button>`;
+  const none = '<p class="px-3 py-4 text-center text-xs text-slate-400">No matches</p>';
+  function lists(){
+    const q=$("catSearch").value.toLowerCase(), r=$("svcSearch").value.toLowerCase(), mine=S.filter(s=>s.p===$("pf").value);
+    $("catList").innerHTML=[...new Set(mine.map(s=>s.c))].filter(c=>c.toLowerCase().includes(q)).map(c=>row(c===cat,`<b class="font-semibold">${P[$("pf").value][0]} ${c}</b>`,`data-c="${c}"`)).join("")||none;
+    $("svcList").innerHTML=mine.filter(s=>s.c===cat&&(s.id+" "+s.name).toLowerCase().includes(r)).map(s=>row(s===svc,`<span class="flex items-start justify-between gap-3"><span class="min-w-0"><b class="font-semibold">${s.id} – ${s.name}</b><span class="mt-0.5 block text-[11px] text-slate-500">Start ${s.start} · ${s.refill?s.refill+" days refill":"No refill"} · Min ${n(s.min)} – Max ${n(s.max)}</span></span><b class="shrink-0">${usd(s.price)}<span class="font-medium text-slate-500"> / 1000</span></b></span>`,`data-s="${s.id}"`)).join("")||none;
+  }
+  function paint(){
+    const pn=P[$("pf").value];
+    $("svcTitle").innerHTML="Buy "+pn[0]+" "+(cat||"Services")+' <span class="block bg-gradient-to-r from-blue-600 via-indigo-500 to-violet-500 bg-clip-text text-transparent">with Instant Engagement</span>';
+    $("catLabel").textContent=cat?pn[0]+" "+cat:"Select category"; $("catLabel").style.color=cat?"#334155":"#94a3b8";
+    $("svcBtn").disabled=!cat; $("svcLabel").textContent=svc?svc.id+" – "+svc.name:cat?"Select service":"Choose a category first"; $("svcLabel").style.color=svc?"#334155":"#94a3b8";
+    $("details").classList.toggle("hidden",!svc); $("details").classList.toggle("grid",!!svc);
+    if(svc)$("details").innerHTML=[["Price per 1000",usd(svc.price)],["Min – Max",n(svc.min)+" – "+n(svc.max)],["Start time",svc.start],["Refill",svc.refill?svc.refill+" days":"None"]].map(d=>`<div><div class="text-[11px] text-slate-500">${d[0]}</div><div class="mt-0.5 text-xs font-bold text-ink">${d[1]}</div></div>`).join("");
+    $("link").placeholder=pn[1]; $("avg").textContent=svc?svc.avg:"—"; $("qty").disabled=!svc; $("qty").placeholder=svc?"Type any amount":"Select a service";
+    const raw=$("qty").value, q=Number(raw), ok=svc&&raw!==""&&Number.isInteger(q)&&q>=svc.min&&q<=svc.max;
+    $("qtyHint").textContent=svc?(raw!==""&&!ok?"Enter a whole number from "+n(svc.min)+" to "+n(svc.max):"Min "+n(svc.min)+" – Max "+n(svc.max)):"";
+    $("qtyHint").style.color=raw!==""&&svc&&!ok?"#e11d48":""; $("qty").style.borderColor=raw!==""&&svc&&!ok?"#fda4af":"";
+    $("charge").textContent=ok?usd(Math.ceil(svc.price*q/1000)):"$0.00"; $("unit").textContent=svc?usd(svc.price)+" per 1000":"";
+    $("buy").disabled=!(ok&&/^https?:\/\/\S+\.\S+/.test($("link").value.trim())); lists();
+  }
+  const shut=()=>["catPanel","svcPanel"].forEach(i=>$(i).classList.add("hidden"));
+  $("catBtn").onclick=()=>{const h=$("catPanel").classList.contains("hidden");shut();$("catPanel").classList.toggle("hidden",!h)};
+  $("svcBtn").onclick=()=>{const h=$("svcPanel").classList.contains("hidden");shut();$("svcPanel").classList.toggle("hidden",!h)};
+  $("catList").onclick=e=>{const b=e.target.closest("[data-c]");if(b){cat=b.dataset.c;svc=null;$("qty").value="";shut();paint()}};
+  $("svcList").onclick=e=>{const b=e.target.closest("[data-s]");if(b){svc=S.find(s=>s.id==b.dataset.s);shut();paint()}};
+  document.addEventListener("click",e=>{if(!e.target.closest("[data-picker]"))shut()});
+  $("pf").onchange=()=>{cat=svc=null;$("qty").value="";paint()};
+  ["link","qty","catSearch","svcSearch"].forEach(i=>$(i).oninput=paint);
+  $("svcSub").textContent="Select a service, paste your link, choose any quantity";
+  $("svcDesc").remove();
+  const st=new URLSearchParams(location.search).get("state");
+  if(st){cat="Followers";if(st!=="pick"){svc=S[1];$("link").value="https://www.instagram.com/yourprofile";$("qty").value=2500}}
+  paint(); if(st==="pick")$("svcPanel").classList.remove("hidden");
+  </script>
+</body>
+</html>

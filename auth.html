@@ -54,6 +54,8 @@
 
           <!-- ------------------------------ signup ------------------------------ -->
           <form id="signupForm" class="mt-6 hidden space-y-4" novalidate>
+            <p id="referralHint" class="hidden rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-medium text-blue-700"></p>
+
             <button id="googleBtn" type="button" class="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
               <i class="fa-brands fa-google text-[15px] text-[#EA4335]"></i>Sign up with Google
             </button>
@@ -86,7 +88,7 @@
               <span class="text-xs font-semibold text-slate-500">Password</span>
               <div class="relative mt-1.5">
                 <i class="fa-solid fa-lock pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-400"></i>
-                <input id="suPassword" type="password" autocomplete="new-password" placeholder="At least 6 characters"
+                <input id="suPassword" type="password" autocomplete="new-password" placeholder="At least 8 characters"
                        class="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-3 pl-9 pr-3 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50">
               </div>
               <p data-error="password" class="mt-1 hidden text-xs font-medium text-rose-500"></p>
@@ -138,7 +140,7 @@
           </form>
 
           <p class="mt-6 flex items-center justify-center gap-2 text-[11px] text-slate-400">
-            <i class="fa-solid fa-lock text-[10px]"></i>Demo mode: data stays in your browser
+            <i class="fa-solid fa-lock text-[10px]"></i>Secure sign-in · your session stays on this device
           </p>
         </div>
       </div>
@@ -157,39 +159,31 @@
 
       <div class="relative">
         <span class="inline-flex items-center gap-2 rounded-full bg-white/15 px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-wide">
-          <i class="fa-solid fa-bolt text-[10px]"></i>Join 300,000+ creators
+          <i class="fa-solid fa-bolt text-[10px]"></i>Create your account
         </span>
       </div>
 
       <div class="relative max-w-md">
         <h2 class="text-[40px] font-extrabold leading-[1.1] tracking-tight">Build More Credibility on Social Media</h2>
-        <p class="mt-4 text-[15px] leading-relaxed text-blue-100">Sign Up Now and start your first order with a $5.00 demo balance. Instant delivery, transparent pricing, zero password sharing.</p>
+        <p class="mt-4 text-[15px] leading-relaxed text-blue-100">Create your account to place orders, track every delivery and manage your wallet. Fast delivery, transparent pricing and no password sharing.</p>
 
-        <div class="mt-8 flex items-center gap-4">
-          <div class="flex -space-x-2.5">
-            <span class="grid h-10 w-10 place-items-center rounded-full border-2 border-blue-600 bg-gradient-to-br from-rose-400 to-orange-400 text-[11px] font-bold">A</span>
-            <span class="grid h-10 w-10 place-items-center rounded-full border-2 border-blue-600 bg-gradient-to-br from-emerald-400 to-teal-500 text-[11px] font-bold">M</span>
-            <span class="grid h-10 w-10 place-items-center rounded-full border-2 border-blue-600 bg-gradient-to-br from-violet-400 to-fuchsia-500 text-[11px] font-bold">J</span>
-            <span class="grid h-10 w-10 place-items-center rounded-full border-2 border-blue-600 bg-white/15 text-[10px] font-bold">+</span>
-          </div>
-          <div>
-            <div class="flex items-center gap-1 text-amber-300">
-              <i class="fa-solid fa-star text-xs"></i><i class="fa-solid fa-star text-xs"></i><i class="fa-solid fa-star text-xs"></i><i class="fa-solid fa-star text-xs"></i><i class="fa-solid fa-star text-xs"></i>
-            </div>
-            <p class="mt-1 text-xs text-blue-100">Trusted by 300,000+ users</p>
-          </div>
+        <div class="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-semibold text-blue-100">
+          <span><i class="fa-solid fa-bolt mr-1.5 text-amber-300"></i>Fast delivery</span>
+          <span><i class="fa-solid fa-tag mr-1.5 text-amber-300"></i>Transparent pricing</span>
+          <span><i class="fa-solid fa-rotate mr-1.5 text-amber-300"></i>Refill guarantee</span>
         </div>
       </div>
 
-      <div class="relative grid grid-cols-3 gap-4 border-t border-white/20 pt-6">
-        <div><div class="text-xl font-extrabold">3.4M</div><div class="text-[11px] text-blue-100">Orders completed</div></div>
-        <div><div class="text-xl font-extrabold">1,248</div><div class="text-[11px] text-blue-100">Services</div></div>
-        <div><div class="text-xl font-extrabold">4.9/5</div><div class="text-[11px] text-blue-100">Average rating</div></div>
+      <div class="relative grid grid-cols-3 gap-4 border-t border-white/20 pt-6 text-center">
+        <div><i class="fa-solid fa-bolt text-lg text-amber-300"></i><div class="mt-1 text-[11px] text-blue-100">Fast delivery</div></div>
+        <div><i class="fa-solid fa-tag text-lg text-amber-300"></i><div class="mt-1 text-[11px] text-blue-100">Transparent pricing</div></div>
+        <div><i class="fa-solid fa-rotate text-lg text-amber-300"></i><div class="mt-1 text-[11px] text-blue-100">Refill guarantee</div></div>
       </div>
     </div>
   </div>
 
   <script src="data.js"></script>
+  <script src="api.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, AsyncIterator
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from .admin.routes import router as admin_router
 from .analytics.routes import router as analytics_router
@@ -99,6 +100,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     def _rate_scope(path: str) -> tuple[str, int] | None:
         """Which token bucket a path belongs to (``None`` = not limited here)."""
+        if path == "/auth/me":
+            # Every page load calls this; the strict bucket is for login/signup.
+            return "public", settings.rate_public_per_min
         if path.startswith("/auth/"):
             return "auth", settings.rate_auth_per_min
         if path.startswith("/api/v2"):
@@ -377,6 +381,43 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/stats")
     async def stats(request: Request) -> dict[str, Any]:
         return await request.app.state.queue.stats()
+
+    # -- static front-end ---------------------------------------------------
+    # Registered last so every API route keeps precedence. Only this explicit
+    # allowlist is reachable: there is no StaticFiles mount, so .env, data/,
+    # app/, tests/, prompts/ and mockups/ stay private.
+    project_root = Path(__file__).resolve().parent.parent
+    frontend_files = (
+        "index.html",
+        "service.html",
+        "auth.html",
+        "dashboard.html",
+        "app.js",
+        "data.js",
+        "api.js",
+    )
+
+    def _frontend_route(file_name: str):
+        async def _serve_frontend() -> FileResponse:
+            path = project_root / file_name
+            if not path.is_file():
+                raise HTTPException(status_code=404, detail="not found")
+            return FileResponse(path)
+
+        return _serve_frontend
+
+    @app.get("/", include_in_schema=False)
+    async def serve_site_root() -> FileResponse:
+        return FileResponse(project_root / "index.html")
+
+    for _name in frontend_files:
+        app.add_api_route(
+            f"/{_name}",
+            _frontend_route(_name),
+            methods=["GET"],
+            include_in_schema=False,
+            name=f"frontend-{_name}",
+        )
 
     return app
 

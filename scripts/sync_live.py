@@ -27,6 +27,7 @@ EXCLUDE_TOP = {
     ".git",
     ".gitignore",
     ".vscode",
+    ".claude",       # local preview/launch settings
     ".pytest_cache",
     ".env",          # real secrets stay on each machine; .env.example is copied
     "live",

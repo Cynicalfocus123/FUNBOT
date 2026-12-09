@@ -29,6 +29,12 @@ Requires: tasks 14–15. Edit only `service.html`, `app.js` (the buy page code) 
 
 **Why:** the buy page makes customers pick a fixed package (100, 500, 1,000 ...). It must work like the dashboard New Order form instead: choose a service, paste a link, type any quantity, see the charge, buy.
 
+**APPROVED DESIGN (copy it exactly):** `mockups/buy-page-new/buy-page-new.html`. Open and read this file first. Use its layout, spacing, colors, labels and field order for the order card, plus its short hero line. `1-filled.png`, `2-choose-service.png`, `3-empty.png` and `4-phone.png` in the same folder show how it must look. Differences from the mockup:
+- Its services and prices are SAMPLES. Do not copy the `S` / `P` sample data or its price math: services come from `GET /services` and the charge comes from the quote endpoint.
+- Do not copy the line "Mockup with sample services and prices".
+- Keep the existing header with the log in / account buttons (`#authShortcut`), `data.js`, `api.js` and `app.js`. Put the JavaScript in `app.js`, not inside `service.html`.
+- Do not edit anything in `mockups/`.
+
 **I approve these removals** (hard rule 1 OK, for the buy page only): the package cards (`#packages`), the quality tabs (`#tierTabs`), the "What's the difference?" link and modal (`#tierModal`), and the `app.js` code used only by them. Check with a search that nothing else uses a function before removing it, and list everything you removed.
 
 1. **Form order**, inside the existing white card, same input style as the dashboard New Order form: Platform + Category (side by side), Service (full width), Link (full width), Average completion time (read-only, full width), Quantity + Charge (side by side), then a full-width "Buy Now" button. On mobile every field is full width, with no sideways scrolling.

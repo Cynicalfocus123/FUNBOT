@@ -1,60 +1,20 @@
 /* ==========================================================================
-   app.js — shared prototype logic (auth, wallet, orders, routing, UI).
-   No backend: everything persists in localStorage and is intentionally
-   lightweight. Passwords are stored in plain text — this is demo data only.
+   app.js — page logic for the MSTAR Panel front-end.
+   All account, catalog, wallet and order data comes from the API; the browser
+   keeps no user, password, balance or order data in localStorage.
    ========================================================================== */
 
-/* --------------------------------------------------------- brand + storage */
-const BRAND = "MSTAR Panel"; // change once, every page follows
+/* --------------------------------------------------------------- constants */
+const BRAND = "MSTAR Panel";
 
-const K = {
-  users: "smm.users",
-  session: "smm.session",
-  orders: "smm.orders",
-  pending: "smm.pending",
-  flash: "smm.flash",
-  seq: "smm.seq"
-};
+let SESSION_USER = null;
+let CATALOG = [];
+let CATALOG_LOADED = false;
+let catalogPromise = null;
+let WALLET = { balance_cents: 0, transactions: [] };
+let ordersTimer = null;
 
-const storage = (function () {
-  const memory = new Map();
-  let available = true;
-  try {
-    localStorage.setItem("__smm_probe", "1");
-    localStorage.removeItem("__smm_probe");
-  } catch (err) {
-    available = false;
-  }
-  return {
-    get(key, fallback) {
-      try {
-        const raw = available ? localStorage.getItem(key) : memory.get(key);
-        return raw == null ? fallback : JSON.parse(raw);
-      } catch (err) {
-        return fallback;
-      }
-    },
-    set(key, value) {
-      const raw = JSON.stringify(value);
-      try {
-        if (available) localStorage.setItem(key, raw);
-        else memory.set(key, raw);
-      } catch (err) {
-        memory.set(key, raw);
-      }
-    },
-    remove(key) {
-      try {
-        if (available) localStorage.removeItem(key);
-        else memory.delete(key);
-      } catch (err) {
-        memory.delete(key);
-      }
-    }
-  };
-})();
-
-/* --------------------------------------------------------------- utilities */
+/* ----------------------------------------------------------------- helpers */
 const $ = (id) => document.getElementById(id);
 
 function escapeHtml(value) {
@@ -66,20 +26,25 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
-function money(n) {
-  const value = Number(n) || 0;
-  if (value === 0) return "$0.00";
-  if (value < 0.01) return "$" + value.toFixed(4);
-  if (value < 1) return "$" + value.toFixed(3);
+/* Money is always integer cents from the API; this only affects display. */
+function money(cents) {
+  const value = Number(cents) || 0;
+  return (value < 0 ? "-" : "") + "$" + (Math.abs(value) / 100).toFixed(2);
+}
+
+function unitMoney(cents) {
+  const value = (Number(cents) || 0) / 100;
+  if (value > 0 && value < 0.01) return "$" + value.toFixed(4);
+  if (value > 0 && value < 1) return "$" + value.toFixed(3);
   return "$" + value.toFixed(2);
 }
 
 function decimals(n, d) {
-  return Number(n).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+  return Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 }
 
 function whole(n) {
-  return Number(n).toLocaleString("en-US");
+  return Number(n || 0).toLocaleString("en-US");
 }
 
 function isEmail(value) {
@@ -101,176 +66,165 @@ function normalizeUrl(value) {
   }
 }
 
-function chargeOf(rate, qty) {
-  return Math.round(((Number(rate) / 1000) * Number(qty)) * 1000) / 1000;
+function uuid() {
+  if (window.crypto && typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+  });
 }
 
-function formatCount(value, format) {
-  if (format === "compact") {
-    if (value >= 1e9) return (value / 1e9).toFixed(1).replace(/\.0$/, "") + "B";
-    if (value >= 1e6) return (value / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
-    if (value >= 1e3) return (value / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
-    return String(Math.round(value));
+function formatDate(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+}
+
+function errorText(err) {
+  return (err && err.message) ? err.message : "Something went wrong. Please try again.";
+}
+
+function titleCase(value) {
+  return String(value || "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/* ----------------------------------------------------------------- session */
+async function loadSession() {
+  try {
+    SESSION_USER = await api.get("/auth/me");
+  } catch (err) {
+    SESSION_USER = null;
   }
-  if (format === "price") return "$" + Number(value).toFixed(4);
-  return whole(Math.round(value));
+  return SESSION_USER;
 }
 
-/* -------------------------------------------------------------------- auth */
-function users() {
-  return storage.get(K.users, []);
+function requireSession() {
+  if (!SESSION_USER) {
+    location.replace("auth.html?mode=login");
+    return false;
+  }
+  return true;
 }
 
-function saveUsers(list) {
-  storage.set(K.users, list);
+async function logout() {
+  try { await api.post("/auth/logout"); } catch (err) { /* session may already be gone */ }
+  SESSION_USER = null;
+  location.href = "index.html";
 }
 
-function findUser(identity) {
-  const key = String(identity || "").trim().toLowerCase();
-  return users().find((u) => u.username.toLowerCase() === key || u.email.toLowerCase() === key) || null;
+/* ----------------------------------------------------------------- catalog */
+async function loadCatalog(force) {
+  if (CATALOG_LOADED && !force) return CATALOG;
+  if (!catalogPromise) {
+    catalogPromise = api.get("/services")
+      .then((list) => {
+        CATALOG = Array.isArray(list) ? list : [];
+        CATALOG_LOADED = true;
+        return CATALOG;
+      })
+      .finally(() => { catalogPromise = null; });
+  }
+  return catalogPromise;
 }
 
-function currentUser() {
-  const session = storage.get(K.session, null);
-  if (!session) return null;
-  return users().find((u) => u.username === session.username) || null;
+function serviceByCode(code) {
+  return CATALOG.find((s) => s.code === code) || null;
 }
 
-function setBalance(username, balance) {
-  const list = users();
-  const user = list.find((u) => u.username === username);
-  if (!user) return;
-  user.balance = Math.round(balance * 1000) / 1000;
-  saveUsers(list);
+function serviceByPublicId(id) {
+  return CATALOG.find((s) => String(s.public_id) === String(id)) || null;
 }
 
-/* ------------------------------------------------------------------ orders */
-function allOrders() {
-  return storage.get(K.orders, []);
+function platformMeta(platformId) {
+  return DATA.platformById(platformId);
 }
 
-function saveOrders(list) {
-  storage.set(K.orders, list);
-}
-
-function ordersFor(username) {
-  return allOrders().filter((o) => o.user === username).sort((a, b) => b.id - a.id);
-}
-
-function nextOrderId() {
-  const current = Number(storage.get(K.seq, 104000));
-  const next = current + 1;
-  storage.set(K.seq, next);
-  return next;
-}
-
-function createOrder(data) {
-  const list = allOrders();
-  const order = {
-    id: nextOrderId(),
-    user: data.user,
-    platform: data.platform,
-    platformName: data.platformName,
-    type: data.type,
-    typeLabel: data.typeLabel,
-    unit: data.unit || data.typeLabel,
-    tier: data.tier,
-    tierName: data.tierName,
-    qty: Number(data.qty),
-    link: data.link,
-    charge: Math.round(Number(data.charge) * 1000) / 1000,
-    status: data.status || "Pending",
-    createdAt: Date.now()
-  };
-  list.push(order);
-  saveOrders(list);
-  return order;
-}
-
-function updateOrder(id, patch) {
-  const list = allOrders();
-  const order = list.find((o) => o.id === Number(id));
-  if (!order) return null;
-  Object.assign(order, patch, { updatedAt: Date.now() });
-  saveOrders(list);
-  return order;
-}
-
-function serviceFor(platform, type, tier) {
-  const category = DATA.categoriesFor(platform).find((c) => c.type === type);
-  if (!category) return null;
-  return category.services.find((s) => s.tier === tier) || category.services[0] || null;
-}
-
-function seedOrders(username) {
-  if (ordersFor(username).length) return;
-  const templates = [
-    { platform: "instagram", type: "followers", tier: "real", qty: 1000, link: "https://www.instagram.com/p/C7xK2mNqR4t/", status: "Pending" },
-    { platform: "tiktok", type: "views", tier: "high", qty: 5000, link: "https://www.tiktok.com/@creatorstudio/video/7301234567890123456", status: "Pending" },
-    { platform: "youtube", type: "subscribers", tier: "real", qty: 500, link: "https://www.youtube.com/@creatorsstudio", status: "In Progress" },
-    { platform: "instagram", type: "likes", tier: "premium", qty: 2500, link: "https://www.instagram.com/p/C8bL9vQpW2s/", status: "Completed" },
-    { platform: "facebook", type: "likes", tier: "real", qty: 1000, link: "https://www.facebook.com/zuck/posts/1010958391", status: "Partial" },
-    { platform: "twitter", type: "followers", tier: "high", qty: 200, link: "https://x.com/creatorstudio", status: "Refunded" }
-  ];
-  const list = allOrders();
-  let seqValue = Number(storage.get(K.seq, 104000));
-  templates.forEach((tpl, index) => {
-    const service = serviceFor(tpl.platform, tpl.type, tpl.tier);
-    if (!service) return;
-    const platform = DATA.platformById(tpl.platform);
-    const typeMeta = DATA.typeFor(tpl.platform, tpl.type);
-    seqValue += 1;
-    list.push({
-      id: seqValue,
-      user: username,
-      platform: tpl.platform,
-      platformName: platform.name,
-      type: tpl.type,
-      typeLabel: typeMeta.label,
-      unit: service.unit,
-      tier: service.tier,
-      tierName: service.tierName,
-      qty: tpl.qty,
-      link: tpl.link,
-      charge: chargeOf(service.rate, tpl.qty),
-      status: tpl.status,
-      createdAt: Date.now() - (index + 1) * 3600000,
-      updatedAt: Date.now() - (index + 1) * 3600000
-    });
-  });
-  saveOrders(list);
-  storage.set(K.seq, seqValue);
-}
-
-const ORDER_STATUSES = ["Pending", "In Progress", "Processing", "Completed", "Partial", "Canceled", "Refunded"];
-const ORDER_TABS = ["All", "Pending", "In Progress", "Completed", "Partial", "Processing", "Canceled", "Refunds"];
-
-function statusCounts(list) {
-  const counts = { All: list.length };
-  ORDER_STATUSES.forEach((s) => (counts[s] = 0));
-  list.forEach((o) => {
-    if (counts[o.status] != null) counts[o.status] += 1;
-  });
-  return counts;
-}
-
-const STATUS_STYLE = {
-  Pending: "bg-slate-100 text-slate-600 ring-slate-200",
-  "In Progress": "bg-blue-50 text-blue-700 ring-blue-200",
-  Processing: "bg-violet-50 text-violet-700 ring-violet-200",
-  Completed: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-  Partial: "bg-amber-50 text-amber-700 ring-amber-200",
-  Canceled: "bg-rose-50 text-rose-700 ring-rose-200",
-  Refunded: "bg-teal-50 text-teal-700 ring-teal-200"
+const ACTION_LABELS = {
+  follow: "Followers",
+  like: "Likes",
+  view: "Views",
+  subscribe: "Subscribers",
+  comment: "Comments",
+  share: "Shares",
+  save: "Saves",
+  repost: "Reposts",
+  retweet: "Retweets",
+  join: "Members"
 };
 
-function statusPill(status) {
-  const style = STATUS_STYLE[status] || STATUS_STYLE.Pending;
-  return '<span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset ' + style + '">' +
-    '<span class="h-1.5 w-1.5 rounded-full bg-current opacity-70"></span>' + escapeHtml(status) + "</span>";
+function serviceTypeLabel(service) {
+  const action = String(service.action || "").toLowerCase();
+  if (ACTION_LABELS[action]) return ACTION_LABELS[action];
+  const name = String(service.name || "").trim();
+  const platformName = platformMeta(service.platform).name;
+  if (name.toLowerCase().startsWith(platformName.toLowerCase() + " ")) {
+    return name.slice(platformName.length + 1).trim();
+  }
+  const cleaned = name.replace(/^(Instagram|TikTok|YouTube|X\s*\/\s*Twitter|Twitter|Facebook)\s+/i, "").trim();
+  return cleaned || titleCase(service.target_kind || "Service");
 }
 
-/* -------------------------------------------------------------------- todo */
+function groupKey(service) {
+  if (service.category_name) return service.platform + ":cat:" + service.category_name;
+  return service.platform + ":" + service.target_kind + ":" + service.action;
+}
+
+function buildGroups(services) {
+  const groups = new Map();
+  services.forEach((service) => {
+    const key = groupKey(service);
+    if (!groups.has(key)) {
+      const meta = platformMeta(service.platform);
+      groups.set(key, {
+        id: key,
+        platform: service.platform,
+        label: service.category_name || (meta.name + " " + serviceTypeLabel(service)),
+        tag: Number(service.refill_days) > 0 ? "Guaranteed" : "Not Guaranteed",
+        services: []
+      });
+    }
+    groups.get(key).services.push(service);
+  });
+  return Array.from(groups.values());
+}
+
+function groupsForPlatform(platformId) {
+  return buildGroups(CATALOG.filter((s) => s.platform === platformId));
+}
+
+function matchType(service, term) {
+  if (!term) return true;
+  const t = String(term).toLowerCase();
+  if (service.code.toLowerCase() === t) return true;
+  const aliases = {
+    followers: ["follow", "follower"],
+    likes: ["like"],
+    views: ["view"],
+    subscribers: ["subscribe", "subscriber"],
+    comments: ["comment"],
+    shares: ["share"],
+    saves: ["save"],
+    retweets: ["retweet", "repost"],
+    members: ["join"],
+    "live-views": ["view"],
+    plays: ["play"]
+  };
+  const terms = [t].concat(aliases[t] || []);
+  const haystack = (service.code + " " + service.name + " " + (service.action || "") + " " + (service.target_kind || "")).toLowerCase();
+  return terms.some((needle) => haystack.includes(needle));
+}
+
+function familyFor(service) {
+  return CATALOG.filter((s) =>
+    s.platform === service.platform &&
+    s.target_kind === service.target_kind &&
+    (s.action || "") === (service.action || "")
+  );
+}
+
+/* --------------------------------------------------------------------- UI */
 function toast(message, type) {
   let host = $("toastHost");
   if (!host) {
@@ -293,22 +247,9 @@ function toast(message, type) {
   setTimeout(() => {
     node.classList.add("opacity-0", "translate-y-2");
     setTimeout(() => node.remove(), 250);
-  }, 3600);
+  }, 4200);
 }
 
-function setFlash(message, type) {
-  storage.set(K.flash, { message: message, type: type || "success" });
-}
-
-function consumeFlash() {
-  const flash = storage.get(K.flash, null);
-  if (flash && flash.message) {
-    storage.remove(K.flash);
-    toast(flash.message, flash.type);
-  }
-}
-
-/* --------------------------------------------------------------- page shared */
 function applyBrand() {
   document.querySelectorAll("[data-brand]").forEach((node) => (node.textContent = BRAND));
   if (document.body.dataset.title) document.title = document.body.dataset.title + " · " + BRAND;
@@ -319,40 +260,18 @@ function avatarInitial(user) {
 }
 
 /* ================================================================ LANDING */
-function initIndex() {
-  const grid = $("servicesGrid");
-  if (grid) {
-    grid.innerHTML = DATA.landingPlatforms.map((entry) => {
-      const p = entry.platform;
-      const links = entry.services.map((svc) =>
-        '<li><a class="text-[13px] text-slate-500 transition hover:text-blue-600" href="service.html?platform=' +
-        encodeURIComponent(p.id) + "&service=" + encodeURIComponent(svc.key) + '">Buy ' +
-        escapeHtml(p.short || p.name) + " " + escapeHtml(svc.label) + "</a></li>"
-      ).join("");
-      const more = entry.more
-        ? '<li><a class="inline-flex items-center gap-1.5 text-[13px] font-semibold text-blue-600 hover:text-blue-700" href="service.html?platform=' + encodeURIComponent(p.id) + '&service=' + encodeURIComponent(entry.services[0].key) + '">+' + entry.more + ' More <i class="fa-solid fa-arrow-right text-[10px]"></i></a></li>'
-        : "";
-      return (
-        '<div class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">' +
-        '<div class="flex items-center gap-2.5">' +
-        '<span class="grid h-9 w-9 place-items-center rounded-xl text-[15px]" style="color:' + p.color + ";background:" + p.tint + '"><i class="' + p.icon + '"></i></span>' +
-        '<h3 class="text-sm font-bold text-[#0F172A]">' + escapeHtml(p.name) + "</h3></div>" +
-        '<ul class="mt-4 space-y-2.5">' + links + more + "</ul></div>"
-      );
-    }).join("");
-  }
-
-  const navMenu = $("servicesMenu");
-  if (navMenu) {
-    navMenu.innerHTML = DATA.landingPlatforms.map((entry) =>
-      '<a href="service.html?platform=' + encodeURIComponent(entry.platform.id) + "&service=" + encodeURIComponent(entry.services[0].key) +
-      '" class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-50 hover:text-blue-600">' +
-      '<i class="' + entry.platform.icon + ' w-4 text-center" style="color:' + entry.platform.color + '"></i>' +
-      escapeHtml(entry.platform.short || entry.platform.name) + "</a>"
-    ).join("");
-  }
+async function initIndex() {
+  await Promise.all([
+    loadCatalog().catch(() => []),
+    loadSession()
+  ]);
+  renderLandingServices();
+  renderLandingNav();
+  renderFaq();
+  renderPublicAuthArea();
 
   const toggle = $("servicesToggle");
+  const navMenu = $("servicesMenu");
   if (toggle && navMenu) {
     toggle.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -361,91 +280,66 @@ function initIndex() {
     document.addEventListener("click", () => navMenu.classList.add("hidden"));
   }
 
-  const activity = $("liveActivity");
-  if (activity && DATA.activities.length) {
-    let index = 0;
-    activity.textContent = DATA.activities[0];
-    setInterval(() => {
-      index = (index + 1) % DATA.activities.length;
-      activity.classList.add("opacity-0");
-      setTimeout(() => {
-        activity.textContent = DATA.activities[index];
-        activity.classList.remove("opacity-0");
-      }, 300);
-    }, 4000);
-  }
-
   const heroForm = $("heroForm");
   if (heroForm) {
     heroForm.addEventListener("submit", (e) => {
       e.preventDefault();
       const input = $("heroEmail");
-      const email = input.value.trim();
+      const email = input ? input.value.trim() : "";
       if (email && !isEmail(email)) {
         toast("Enter a valid email address.", "error");
-        input.focus();
+        if (input) input.focus();
         return;
       }
       location.href = "auth.html?mode=signup" + (email ? "&email=" + encodeURIComponent(email) : "");
     });
   }
-
-  const statsBar = $("statsBar");
-  if (statsBar) {
-    const run = () => {
-      statsBar.querySelectorAll("[data-count]").forEach((node) => {
-        const target = parseFloat(node.dataset.count);
-        const format = node.dataset.format || "plain";
-        if (format === "price") {
-          node.textContent = formatCount(target, "price");
-          return;
-        }
-        const start = performance.now();
-        const duration = 1400;
-        const step = (now) => {
-          const progress = Math.min(1, (now - start) / duration);
-          const eased = 1 - Math.pow(1 - progress, 3);
-          node.textContent = formatCount(target * eased, format);
-          if (progress < 1) requestAnimationFrame(step);
-        };
-        requestAnimationFrame(step);
-      });
-    };
-    if ("IntersectionObserver" in window) {
-      const observer = new IntersectionObserver((entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            run();
-            observer.disconnect();
-          }
-        });
-      }, { threshold: 0.3 });
-      observer.observe(statsBar);
-    } else {
-      run();
-    }
-  }
-
-  renderPublicAuthArea();
-  renderFaq();
 }
 
-function renderPublicAuthArea() {
-  const area = $("navAuth");
-  if (!area) return;
-  const user = currentUser();
-  if (user) {
-    area.innerHTML =
-      '<a href="dashboard.html#orders" class="inline-flex items-center gap-2 rounded-full bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700">' +
-      '<i class="fa-solid fa-gauge-high text-xs"></i>Dashboard</a>' +
-      '<span class="hidden items-center gap-2 rounded-full border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-700 sm:inline-flex">' +
-      '<span class="grid h-6 w-6 place-items-center rounded-full bg-blue-50 text-[11px] font-bold text-blue-600">' + escapeHtml(avatarInitial(user)) + "</span>" +
-      escapeHtml(user.username) + "</span>";
-  } else {
-    area.innerHTML =
-      '<a href="auth.html?mode=login" class="rounded-full border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50">Log in</a>' +
-      '<a href="auth.html?mode=signup" class="rounded-full bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700">Sign Up</a>';
+function renderLandingServices() {
+  const grid = $("servicesGrid");
+  if (!grid) return;
+  if (!CATALOG.length) {
+    grid.innerHTML = '<div class="col-span-full rounded-2xl border border-slate-200 bg-white px-6 py-10 text-center text-sm text-slate-500">The catalog is temporarily unavailable. Please try again shortly.</div>';
+    return;
   }
+  const cards = [];
+  DATA.platforms.forEach((platform) => {
+    const services = CATALOG.filter((s) => s.platform === platform.id);
+    if (!services.length) return;
+    const shown = services.slice(0, 6);
+    const links = shown.map((svc) =>
+      '<li><a class="text-[13px] text-slate-500 transition hover:text-blue-600" href="service.html?platform=' +
+      encodeURIComponent(platform.id) + "&service=" + encodeURIComponent(svc.code) + '">Buy ' +
+      escapeHtml(platform.short || platform.name) + " " + escapeHtml(serviceTypeLabel(svc)) + "</a></li>"
+    ).join("");
+    const more = services.length > shown.length
+      ? '<li><a class="inline-flex items-center gap-1.5 text-[13px] font-semibold text-blue-600 hover:text-blue-700" href="service.html?platform=' +
+        encodeURIComponent(platform.id) + "&service=" + encodeURIComponent(shown[0].code) + '">+' + (services.length - shown.length) +
+        ' More <i class="fa-solid fa-arrow-right text-[10px]"></i></a></li>'
+      : "";
+    cards.push(
+      '<div class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">' +
+      '<div class="flex items-center gap-2.5">' +
+      '<span class="grid h-9 w-9 place-items-center rounded-xl text-[15px]" style="color:' + platform.color + ";background:" + platform.tint + '"><i class="' + platform.icon + '"></i></span>' +
+      '<h3 class="text-sm font-bold text-[#0F172A]">' + escapeHtml(platform.name) + "</h3></div>" +
+      '<ul class="mt-4 space-y-2.5">' + links + more + "</ul></div>"
+    );
+  });
+  grid.innerHTML = cards.join("");
+}
+
+function renderLandingNav() {
+  const navMenu = $("servicesMenu");
+  if (!navMenu) return;
+  navMenu.innerHTML = DATA.platforms.map((platform) => {
+    const first = CATALOG.find((s) => s.platform === platform.id);
+    if (!first) return "";
+    return '<a href="service.html?platform=' + encodeURIComponent(platform.id) + "&service=" + encodeURIComponent(first.code) +
+      '" class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-50 hover:text-blue-600">' +
+      '<i class="' + platform.icon + ' w-4 text-center" style="color:' + platform.color + '"></i>' +
+      escapeHtml(platform.short || platform.name) + "</a>";
+  }).join("");
 }
 
 function renderFaq() {
@@ -462,113 +356,85 @@ function renderFaq() {
     if (!btn) return;
     const body = host.querySelector('[data-faq-body="' + btn.dataset.faq + '"]');
     const icon = btn.querySelector("i");
-    body.classList.toggle("hidden");
-    icon.classList.toggle("rotate-45");
+    if (body) body.classList.toggle("hidden");
+    if (icon) icon.classList.toggle("rotate-45");
   });
-  const reviews = $("reviewGrid");
-  if (reviews) {
-    reviews.innerHTML = DATA.reviews.map((r) =>
-      '<figure class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">' +
-      '<div class="flex gap-0.5 text-amber-400">' + '<i class="fa-solid fa-star text-xs"></i>'.repeat(r.rating) + "</div>" +
-      '<blockquote class="mt-3 text-sm leading-relaxed text-slate-600">&ldquo;' + escapeHtml(r.text) + "&rdquo;</blockquote>" +
-      '<figcaption class="mt-4 flex items-center gap-3"><span class="grid h-9 w-9 place-items-center rounded-full bg-slate-100 text-xs font-bold text-slate-600">' +
-      escapeHtml(r.name[0]) + '</span><div><div class="text-sm font-semibold text-[#0F172A]">' + escapeHtml(r.name) +
-      '</div><div class="text-xs text-slate-400">' + escapeHtml(r.handle) + "</div></div></figcaption></figure>"
-    ).join("");
+}
+
+function renderPublicAuthArea() {
+  const area = $("navAuth");
+  if (!area) return;
+  const user = SESSION_USER;
+  if (user) {
+    area.innerHTML =
+      '<a href="dashboard.html#orders" class="inline-flex items-center gap-2 rounded-full bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700">' +
+      '<i class="fa-solid fa-gauge-high text-xs"></i>Dashboard</a>' +
+      '<span class="hidden items-center gap-2 rounded-full border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-700 sm:inline-flex">' +
+      '<span class="grid h-6 w-6 place-items-center rounded-full bg-blue-50 text-[11px] font-bold text-blue-600">' + escapeHtml(avatarInitial(user)) + "</span>" +
+      escapeHtml(user.username) + "</span>";
+  } else {
+    area.innerHTML =
+      '<a href="auth.html?mode=login" class="rounded-full border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50">Log in</a>' +
+      '<a href="auth.html?mode=signup" class="rounded-full bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700">Sign Up</a>';
   }
 }
 
 /* ================================================================= SERVICE */
-const QUANTITIES = [100, 500, 1000, 5000, 10000, 25000, 50000, 100000];
+const QUANTITY_PRESETS = [100, 500, 1000, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000];
 
-function initServicePage() {
+function quantityOptions(service) {
+  const min = Number(service.min_quantity);
+  const max = Number(service.max_quantity);
+  const values = [min].concat(QUANTITY_PRESETS).concat([max])
+    .filter((n) => Number.isFinite(n) && n >= min && n <= max);
+  return Array.from(new Set(values)).sort((a, b) => a - b).slice(0, 8);
+}
+
+async function initServicePage() {
   const params = new URLSearchParams(location.search);
-  const platform = DATA.platformById(params.get("platform") || "instagram");
-  const type = DATA.typeFor(platform.id, params.get("service") || "followers");
+  await Promise.all([loadCatalog().catch(() => []), loadSession()]);
 
-  const state = { tier: "real", qty: 100 };
+  const requested = params.get("service") || params.get("code") || "";
+  let matched = requested ? CATALOG.find((s) => s.code === requested) : null;
+  const platformId = params.get("platform") || (matched ? matched.platform : "instagram");
+  let candidates = CATALOG.filter((s) => s.platform === platformId);
+  if (!candidates.length) candidates = CATALOG.slice();
+
+  if (!matched && requested) {
+    matched = candidates.find((s) => matchType(s, requested));
+  }
+  if (!matched) matched = candidates[0];
+
+  if (!matched) {
+    const title = $("svcTitle");
+    if (title) title.textContent = "Service unavailable";
+    const desc = $("svcDesc");
+    if (desc) desc.textContent = "The catalog is temporarily unavailable. Please try again shortly.";
+    return;
+  }
+
+  const family = familyFor(matched);
+  const state = { service: matched, qty: quantityOptions(matched)[0] };
+  const requestedQty = Number(params.get("qty"));
+  const requestedOptions = quantityOptions(matched);
+  if (Number.isFinite(requestedQty) && requestedOptions.includes(requestedQty)) {
+    state.qty = requestedQty;
+  }
+  const quoteCache = new Map();
 
   const title = $("svcTitle");
   const sub = $("svcSub");
   const desc = $("svcDesc");
-  if (title) {
-    title.innerHTML = "Buy " + escapeHtml(platform.name) + " " + escapeHtml(type.label) +
-      ' <span class="block bg-gradient-to-r from-blue-600 via-indigo-500 to-violet-500 bg-clip-text text-transparent">with Instant Engagement</span>';
-  }
-  if (sub) sub.textContent = "Instant delivery · " + type.avg + " start · " + (type.guaranteed ? "guaranteed refill" : "no refill");
-  if (desc) {
-    desc.textContent = "Order " + platform.name + " " + type.label.toLowerCase() + " from " + BRAND +
-      ". Paste the public link, choose a package and watch delivery start in minutes. No password, no app install and no risk to your account.";
-  }
-
-  const priceFor = (qty, tierKey) => {
-    const tier = DATA.tiers.find((t) => t.key === tierKey) || DATA.tiers[0];
-    return Math.round((type.base * tier.mult / 1000) * qty * 1000) / 1000;
-  };
-
   const tierHost = $("tierTabs");
-  if (tierHost) {
-    tierHost.addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-tier]");
-      if (!btn) return;
-      state.tier = btn.dataset.tier;
-      paintTiers();
-      renderPackages();
-      updateTotal();
-    });
-  }
-
-  function paintTiers() {
-    tierHost.querySelectorAll("[data-tier]").forEach((btn) => {
-      const active = btn.dataset.tier === state.tier;
-      btn.className = "relative flex flex-col items-center justify-center rounded-full px-3 py-2.5 text-xs font-semibold transition sm:text-sm " +
-        (active ? "bg-white text-blue-600 shadow-sm ring-1 ring-slate-200" : "text-slate-500 hover:text-slate-700");
-    });
-  }
-
   const packageHost = $("packages");
-  if (packageHost) {
-    packageHost.addEventListener("click", (e) => {
-      const tile = e.target.closest("[data-qty]");
-      if (!tile) return;
-      state.qty = Number(tile.dataset.qty);
-      renderPackages();
-      updateTotal();
-    });
-  }
+  const totalLabel = $("totalPrice");
+  const unitHint = $("unitHint");
+  const linkInput = $("targetLink");
+  const buyBtn = $("buyNow");
 
-  function renderPackages() {
-    packageHost.innerHTML = QUANTITIES.map((qty) => {
-      const price = priceFor(qty, state.tier);
-      const old = price / 0.67;
-      const selected = qty === state.qty;
-      const ribbon = qty === 10000
-        ? '<span class="absolute -top-2.5 left-3 rounded-full bg-emerald-500 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white">Best Seller</span>'
-        : qty === 100000
-          ? '<span class="absolute -top-2.5 left-3 rounded-full bg-violet-500 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white">Bulk Price</span>'
-          : "";
-      return (
-        '<button type="button" data-qty="' + qty + '" class="relative rounded-2xl border bg-white p-3.5 text-left transition ' +
-        (selected ? "border-blue-600 ring-2 ring-blue-100" : "border-slate-200 hover:border-blue-200 hover:shadow-sm") + '">' +
-        ribbon +
-        (selected ? '<i class="fa-solid fa-circle-check absolute right-2.5 top-2.5 text-sm text-blue-600"></i>' : "") +
-        '<div class="text-base font-extrabold text-[#0F172A]">' + whole(qty) + "</div>" +
-        '<div class="text-[11px] text-slate-400">' + escapeHtml(type.unit) + "</div>" +
-        '<div class="mt-2 flex items-center gap-1.5">' +
-        '<span class="rounded bg-rose-50 px-1.5 py-0.5 text-[9px] font-bold text-rose-500">33% OFF</span>' +
-        '<span class="text-[11px] text-slate-400 line-through">' + money(old) + "</span></div>" +
-        '<div class="mt-1 text-sm font-bold text-blue-600">' + money(price) + "</div></button>"
-      );
-    }).join("");
-  }
-
-  function updateTotal() {
-    const price = priceFor(state.qty, state.tier);
-    const label = $("totalPrice");
-    const unit = $("unitHint");
-    if (label) label.textContent = money(price);
-    if (unit) unit.textContent = decimals(type.base * (DATA.tiers.find((t) => t.key === state.tier) || DATA.tiers[0]).mult, 2) + " / 1000 " + type.unit.toLowerCase();
-  }
+  if (params.get("target") && linkInput) linkInput.value = params.get("target");
+  const orderError = params.get("order_error");
+  if (orderError) showLinkError(orderError);
 
   function showLinkError(message) {
     const box = $("linkError");
@@ -582,75 +448,179 @@ function initServicePage() {
     if (box) box.classList.add("hidden");
   }
 
-  const linkInput = $("targetLink");
+  async function quoteFor(service, qty) {
+    const key = service.code + ":" + qty;
+    if (quoteCache.has(key)) return quoteCache.get(key);
+    const promise = api.get("/services/" + encodeURIComponent(service.code) + "/quote?quantity=" + qty);
+    quoteCache.set(key, promise);
+    try {
+      return await promise;
+    } catch (err) {
+      quoteCache.delete(key);
+      throw err;
+    }
+  }
+
+  function paintTiers() {
+    if (!tierHost) return;
+    const tiers = family.length ? family : [state.service];
+    tierHost.style.gridTemplateColumns = "repeat(" + Math.max(1, tiers.length) + ", minmax(0, 1fr))";
+    tierHost.innerHTML = tiers.map((svc) => {
+      const active = svc.code === state.service.code;
+      return '<button type="button" data-tier="' + escapeHtml(svc.code) + '" class="relative flex flex-col items-center justify-center rounded-full px-3 py-2.5 text-xs font-semibold transition sm:text-sm ' +
+        (active ? "bg-white text-blue-600 shadow-sm ring-1 ring-slate-200" : "text-slate-500 hover:text-slate-700") + '">' +
+        "<span>" + escapeHtml(svc.tier ? titleCase(svc.tier) : "Standard") + "</span>" +
+        (Number(svc.refill_days) > 0 ? '<span class="mt-0.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-emerald-600">Refill</span>' : "") +
+        "</button>";
+    }).join("");
+  }
+
+  function paintHeader() {
+    const svc = state.service;
+    const meta = platformMeta(svc.platform);
+    if (title) {
+      title.innerHTML = "Buy " + escapeHtml(meta.name) + " " + escapeHtml(serviceTypeLabel(svc)) +
+        ' <span class="block bg-gradient-to-r from-blue-600 via-indigo-500 to-violet-500 bg-clip-text text-transparent">with Instant Engagement</span>';
+    }
+    if (sub) {
+      const avg = Number(svc.avg_time_minutes) > 0 ? Number(svc.avg_time_minutes) + " min start" : "Live start time";
+      sub.textContent = "Instant delivery · " + avg + " · " + (Number(svc.refill_days) > 0 ? "guaranteed refill" : "no refill");
+    }
+    if (desc) {
+      desc.textContent = svc.description || (
+        "Order " + meta.name + " " + serviceTypeLabel(svc).toLowerCase() + " from " + BRAND +
+        ". Paste the public link, choose a package and watch delivery start in minutes."
+      );
+    }
+    if (linkInput) linkInput.placeholder = "Paste the public " + svc.target_kind + " link";
+  }
+
+  async function paintPackages() {
+    if (!packageHost) return;
+    const options = quantityOptions(state.service);
+    if (!options.includes(state.qty)) state.qty = options[0];
+    packageHost.innerHTML = options.map((qty) =>
+      '<button type="button" data-qty="' + qty + '" class="relative rounded-2xl border bg-white p-3.5 text-left transition ' +
+      (qty === state.qty ? "border-blue-600 ring-2 ring-blue-100" : "border-slate-200 hover:border-blue-200 hover:shadow-sm") + '">' +
+      (qty === state.qty ? '<i class="fa-solid fa-circle-check absolute right-2.5 top-2.5 text-sm text-blue-600"></i>' : "") +
+      '<div class="text-base font-extrabold text-[#0F172A]">' + whole(qty) + "</div>" +
+      '<div class="text-[11px] text-slate-400">' + escapeHtml(serviceTypeLabel(state.service)) + "</div>" +
+      '<div class="mt-2 text-sm font-bold text-blue-600" data-price="' + qty + '">…</div></button>'
+    ).join("");
+
+    await Promise.all(options.map(async (qty) => {
+      try {
+        const quote = await quoteFor(state.service, qty);
+        const node = packageHost.querySelector('[data-price="' + qty + '"]');
+        if (node) node.textContent = money(quote.charge_cents);
+      } catch (err) {
+        const node = packageHost.querySelector('[data-price="' + qty + '"]');
+        if (node) node.textContent = "—";
+      }
+    }));
+    await updateTotal();
+  }
+
+  async function updateTotal() {
+    if (!state.service) return;
+    try {
+      const quote = await quoteFor(state.service, state.qty);
+      if (totalLabel) totalLabel.textContent = money(quote.charge_cents);
+      if (unitHint) unitHint.textContent = unitMoney(quote.unit_price_per_1000_cents) + " / 1000 " + serviceTypeLabel(state.service).toLowerCase();
+    } catch (err) {
+      if (totalLabel) totalLabel.textContent = "—";
+      if (unitHint) unitHint.textContent = "";
+    }
+  }
+
+  function selectService(svc) {
+    state.service = svc;
+    state.qty = quantityOptions(svc)[0];
+    paintTiers();
+    paintHeader();
+    paintPackages();
+    renderTierModal(family);
+  }
+
+  function renderTierModal(tiers) {
+    const body = $("tierModalBody");
+    if (!body) return;
+    body.innerHTML = tiers.map((svc) =>
+      '<div class="rounded-2xl border border-slate-200 p-4">' +
+      '<div class="flex items-center gap-2"><span class="text-sm font-bold text-ink">' + escapeHtml(svc.tier ? titleCase(svc.tier) : "Standard") + "</span>" +
+      (Number(svc.refill_days) > 0 ? '<span class="rounded-full bg-emerald-100 px-2 py-0.5 text-[9px] font-bold uppercase text-emerald-600">Refill</span>' : "") +
+      "</div>" +
+      '<p class="mt-1 text-xs leading-relaxed text-slate-500">' + escapeHtml(svc.description || svc.name) + "</p></div>"
+    ).join("");
+  }
+
+  if (tierHost) {
+    tierHost.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-tier]");
+      if (!btn) return;
+      const svc = serviceByCode(btn.dataset.tier);
+      if (svc) selectService(svc);
+    });
+  }
+
+  if (packageHost) {
+    packageHost.addEventListener("click", (e) => {
+      const tile = e.target.closest("[data-qty]");
+      if (!tile) return;
+      state.qty = Number(tile.dataset.qty);
+      paintPackages();
+    });
+  }
+
   if (linkInput) {
     linkInput.addEventListener("input", () => {
       if (normalizeUrl(linkInput.value)) clearLinkError();
     });
   }
 
-  const buyBtn = $("buyNow");
   if (buyBtn) {
-    buyBtn.addEventListener("click", () => {
-      const value = linkInput ? linkInput.value : "";
-      const link = normalizeUrl(value);
+    buyBtn.addEventListener("click", async () => {
+      const link = normalizeUrl(linkInput ? linkInput.value : "");
       if (!link) {
-        showLinkError("Paste a valid link, e.g. https://www." + platform.id + ".com/your-post");
+        showLinkError("Paste a valid link, e.g. https://www." + state.service.platform + ".com/your-post");
         if (linkInput) linkInput.focus();
         return;
       }
       clearLinkError();
-
-      const price = priceFor(state.qty, state.tier);
-      const tierName = (DATA.tiers.find((t) => t.key === state.tier) || DATA.tiers[0]).name;
-      const pending = {
-        platform: platform.id,
-        platformName: platform.name,
-        type: type.key,
-        typeLabel: type.label,
-        tier: state.tier,
-        tierName: tierName,
-        qty: state.qty,
-        price: price,
-        charge: price,
-        link: link,
-        createdAt: Date.now()
-      };
-
-      const user = currentUser();
-      if (!user) {
-        storage.set(K.pending, pending);
-        location.href = "auth.html?redirect=checkout";
+      const qty = state.qty;
+      if (!SESSION_USER) {
+        const query = new URLSearchParams({
+          mode: "signup",
+          checkout: "1",
+          service: state.service.code,
+          qty: String(qty),
+          target: link
+        });
+        location.href = "auth.html?" + query.toString();
         return;
       }
-      if (user.balance < price) {
-        showLinkError("Not enough balance (" + money(user.balance) + "). Top up in your dashboard first.");
-        return;
+      buyBtn.disabled = true;
+      try {
+        await api.post("/orders", {
+          service_code: state.service.code,
+          target: link,
+          quantity: qty
+        }, { headers: { "Idempotency-Key": uuid() } });
+        location.href = "dashboard.html?placed=1#orders";
+      } catch (err) {
+        showLinkError(err.status === 402
+          ? "Not enough balance. Add funds from your dashboard wallet."
+          : errorText(err));
+      } finally {
+        buyBtn.disabled = false;
       }
-
-      createOrder({
-        user: user.username,
-        platform: pending.platform,
-        platformName: pending.platformName,
-        type: pending.type,
-        typeLabel: pending.typeLabel,
-        unit: type.unit,
-        tier: pending.tier,
-        tierName: pending.tierName,
-        qty: pending.qty,
-        link: pending.link,
-        charge: pending.charge,
-        status: "Pending"
-      });
-      setBalance(user.username, user.balance - price);
-      setFlash("Order placed — delivery starts shortly.", "success");
-      location.href = "dashboard.html#orders";
     });
   }
 
   const modal = $("tierModal");
-  const openers = document.querySelectorAll("[data-open-tiers]");
-  openers.forEach((btn) => btn.addEventListener("click", () => modal.classList.remove("hidden")));
+  document.querySelectorAll("[data-open-tiers]").forEach((btn) =>
+    btn.addEventListener("click", () => { if (modal) modal.classList.remove("hidden"); })
+  );
   if (modal) {
     modal.addEventListener("click", (e) => {
       if (e.target === modal || e.target.closest("[data-close-modal]")) modal.classList.add("hidden");
@@ -661,31 +631,43 @@ function initServicePage() {
   }
 
   paintTiers();
-  renderPackages();
-  updateTotal();
+  paintHeader();
+  paintPackages();
+  renderTierModal(family);
   renderAuthShortcut();
 }
 
 function renderAuthShortcut() {
   const host = $("authShortcut");
   if (!host) return;
-  const user = currentUser();
-  host.innerHTML = user
+  host.innerHTML = SESSION_USER
     ? '<a href="dashboard.html#orders" class="text-sm font-semibold text-blue-600 hover:text-blue-700">Dashboard</a>'
     : '<a href="auth.html?mode=login" class="text-sm font-semibold text-slate-600 hover:text-blue-600">Log in</a>' +
       '<a href="auth.html?mode=signup" class="ml-2 rounded-full bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">Sign Up</a>';
 }
 
 /* ==================================================================== AUTH */
-function initAuthPage() {
+async function initAuthPage() {
   const params = new URLSearchParams(location.search);
   let mode = params.get("mode") === "signup" ? "signup" : "login";
+  const referralCode = (params.get("ref") || "").trim();
+  const checkout = params.get("checkout") === "1" ? {
+    service: params.get("service") || "",
+    qty: Number(params.get("qty")) || 0,
+    target: params.get("target") || ""
+  } : null;
 
   const forms = { login: $("loginForm"), signup: $("signupForm") };
   if (!forms.login || !forms.signup) return;
   const title = $("authTitle");
   const sub = $("authSub");
   const tabs = document.querySelectorAll("#authTabs [data-mode]");
+
+  await loadSession();
+  if (SESSION_USER) {
+    await afterAuth(SESSION_USER, checkout);
+    return;
+  }
 
   function setMode(next) {
     mode = next;
@@ -699,9 +681,11 @@ function initAuthPage() {
     title.textContent = mode === "login" ? "Welcome back" : "Create your account";
     sub.textContent = mode === "login"
       ? "Log in to track orders, manage your wallet and re-order in one click."
-      : "Start with a $5.00 demo balance and place your first order in under a minute.";
+      : "Create your account to place an order and track every delivery.";
+    const nextParams = new URLSearchParams(location.search);
+    nextParams.set("mode", mode);
     try {
-      history.replaceState(null, "", "?mode=" + mode);
+      history.replaceState(null, "", "?" + nextParams.toString());
     } catch (err) {
       /* file:// origins may disallow history rewrites — harmless */
     }
@@ -717,6 +701,14 @@ function initAuthPage() {
 
   const emailParam = params.get("email");
   if (emailParam && $("suEmail")) $("suEmail").value = emailParam;
+  if (emailParam && $("liIdentity")) $("liIdentity").value = emailParam;
+  if (referralCode) {
+    const hint = $("referralHint");
+    if (hint) {
+      hint.textContent = "Referral code " + referralCode + " will be applied to this signup.";
+      hint.classList.remove("hidden");
+    }
+  }
 
   function setError(name, message) {
     const node = document.querySelector('[data-error="' + name + '"]');
@@ -741,37 +733,44 @@ function initAuthPage() {
     banner.classList.remove("hidden");
   }
 
-  function finish(user) {
-    storage.set(K.session, { username: user.username, at: Date.now() });
-    const pending = storage.get(K.pending, null);
-    if (pending) {
-      storage.remove(K.pending);
-      const fresh = currentUser();
-      if (fresh.balance < pending.price) {
-        setFlash("Your pending order was not placed: balance is too low.", "error");
-      } else {
-        createOrder({
-          user: fresh.username,
-          platform: pending.platform,
-          platformName: pending.platformName,
-          type: pending.type,
-          typeLabel: pending.typeLabel,
-          tier: pending.tier,
-          tierName: pending.tierName,
-          qty: pending.qty,
-          link: pending.link,
-          charge: pending.charge,
-          status: "Pending"
+  function applySignupError(err) {
+    const message = errorText(err);
+    if (err.status === 409) {
+      if (/username/i.test(message)) setError("username", message);
+      else if (/email/i.test(message)) setError("email", message);
+      else showBanner(message);
+    } else if (err.status === 422) {
+      showBanner(message);
+    } else {
+      showBanner(message);
+    }
+  }
+
+  async function afterAuth(user, pendingCheckout) {
+    if (pendingCheckout && pendingCheckout.service) {
+      try {
+        await api.post("/orders", {
+          service_code: pendingCheckout.service,
+          target: pendingCheckout.target,
+          quantity: pendingCheckout.qty
+        }, { headers: { "Idempotency-Key": uuid() } });
+        location.href = "dashboard.html?placed=1#orders";
+        return;
+      } catch (err) {
+        const query = new URLSearchParams({
+          service: pendingCheckout.service,
+          qty: String(pendingCheckout.qty),
+          target: pendingCheckout.target,
+          order_error: errorText(err)
         });
-        setBalance(fresh.username, fresh.balance - pending.price);
-        setFlash("Order placed — delivery starts shortly.", "success");
+        location.href = "service.html?" + query.toString();
+        return;
       }
     }
     location.href = "dashboard.html#orders";
   }
 
-  /* ---- signup ---- */
-  forms.signup.addEventListener("submit", (e) => {
+  forms.signup.addEventListener("submit", async (e) => {
     e.preventDefault();
     clearErrors();
     const username = $("suUsername").value.trim();
@@ -783,19 +782,13 @@ function initAuthPage() {
     if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
       setError("username", "3-20 characters, letters, numbers and underscores.");
       ok = false;
-    } else if (findUser(username)) {
-      setError("username", "That username is already taken.");
-      ok = false;
     }
     if (!isEmail(email)) {
       setError("email", "Enter a valid email address.");
       ok = false;
-    } else if (users().some((u) => u.email.toLowerCase() === email.toLowerCase())) {
-      setError("email", "An account with that email already exists.");
-      ok = false;
     }
-    if (password.length < 6) {
-      setError("password", "At least 6 characters.");
+    if (password.length < 8) {
+      setError("password", "At least 8 characters.");
       ok = false;
     }
     if (!terms) {
@@ -804,13 +797,23 @@ function initAuthPage() {
     }
     if (!ok) return;
 
-    const user = { username: username, email: email, password: password, balance: 5, createdAt: Date.now() };
-    saveUsers(users().concat(user));
-    finish(user);
+    const submit = forms.signup.querySelector('button[type="submit"]');
+    if (submit) submit.disabled = true;
+    try {
+      const body = { username, email, password, accept_terms: true };
+      if (referralCode) body.referral_code = referralCode;
+      await api.post("/auth/signup", body);
+      const user = await loadSession();
+      await afterAuth(user, checkout);
+    } catch (err) {
+      if (err.status === 429) showBanner(errorText(err));
+      else applySignupError(err);
+    } finally {
+      if (submit) submit.disabled = false;
+    }
   });
 
-  /* ---- login ---- */
-  forms.login.addEventListener("submit", (e) => {
+  forms.login.addEventListener("submit", async (e) => {
     e.preventDefault();
     clearErrors();
     const identity = $("liIdentity").value.trim();
@@ -827,17 +830,24 @@ function initAuthPage() {
     }
     if (!ok) return;
 
-    const user = findUser(identity);
-    if (!user || user.password !== password) {
-      showBanner("Incorrect email/username or password. Please try again.");
-      return;
+    const submit = forms.login.querySelector('button[type="submit"]');
+    if (submit) submit.disabled = true;
+    try {
+      await api.post("/auth/login", { identity, password });
+      const user = await loadSession();
+      await afterAuth(user, checkout);
+    } catch (err) {
+      if (err.status === 429) showBanner(errorText(err));
+      else if (err.status === 401) showBanner("Incorrect email/username or password. Please try again.");
+      else showBanner(errorText(err));
+    } finally {
+      if (submit) submit.disabled = false;
     }
-    finish(user);
   });
 
   const googleBtn = $("googleBtn");
   if (googleBtn) {
-    googleBtn.addEventListener("click", () => toast("Google sign-in is mocked in this prototype.", "info"));
+    googleBtn.addEventListener("click", () => toast("Google sign-in is not available on this panel.", "info"));
   }
 
   setMode(mode);
@@ -848,6 +858,7 @@ const VIEW_TITLES = {
   orders: "Orders",
   services: "Browse Services",
   "new-order": "New Order",
+  wallet: "Wallet",
   affiliate: "Affiliate Program",
   invoice: "Invoice",
   support: "Support",
@@ -855,35 +866,44 @@ const VIEW_TITLES = {
   api: "API"
 };
 
-function initDashboard() {
-  const user = currentUser();
-  if (!user) {
-    location.replace("auth.html?mode=login");
-    return;
-  }
-
-  seedOrders(user.username);
-  const fresh = currentUser();
-  paintUser(fresh);
+async function initDashboard() {
+  await loadSession();
+  if (!requireSession()) return;
+  await loadCatalog().catch(() => []);
+  await loadWalletData().catch(() => {});
+  paintUser(SESSION_USER);
   bindChrome();
-  renderView();
-  consumeFlash();
-  startSimulation();
+  await renderView();
+
+  const params = new URLSearchParams(location.search);
+  if (params.get("placed") === "1") toast("Order placed — delivery starts shortly.", "success");
+
+  startOrdersRefresh();
 }
 
 function paintUser(user) {
-  if ($("balanceDisplay")) $("balanceDisplay").textContent = money(user.balance);
+  if (!user) return;
   if ($("userName")) $("userName").textContent = user.username;
   if ($("avatarInitial")) $("avatarInitial").textContent = avatarInitial(user);
   if ($("userEmail")) $("userEmail").textContent = user.email;
+  paintBalance();
 }
 
-function refreshBalance() {
-  const user = currentUser();
-  if (user && $("balanceDisplay")) $("balanceDisplay").textContent = money(user.balance);
+function paintBalance() {
+  if ($("balanceDisplay")) $("balanceDisplay").textContent = money(WALLET.balance_cents);
 }
+
+async function loadWalletData() {
+  WALLET = await api.get("/me/wallet");
+  paintBalance();
+  return WALLET;
+}
+
+let chromeBound = false;
 
 function bindChrome() {
+  if (chromeBound) return;
+  chromeBound = true;
   window.addEventListener("hashchange", renderView);
 
   document.addEventListener("click", (e) => {
@@ -896,23 +916,123 @@ function bindChrome() {
     const action = target.dataset.action;
 
     if (action === "sidebar-open") {
-      document.getElementById("sidebar").classList.remove("-translate-x-full");
+      const sidebar = document.getElementById("sidebar");
+      if (sidebar) sidebar.classList.remove("-translate-x-full");
       if ($("sidebarOverlay")) $("sidebarOverlay").classList.remove("hidden");
     }
     if (action === "sidebar-close") {
-      document.getElementById("sidebar").classList.add("-translate-x-full");
+      const sidebar = document.getElementById("sidebar");
+      if (sidebar) sidebar.classList.add("-translate-x-full");
       if ($("sidebarOverlay")) $("sidebarOverlay").classList.add("hidden");
     }
     if (action === "user-menu") {
       e.stopPropagation();
-      $("userDropdown").classList.toggle("hidden");
+      if ($("userDropdown")) $("userDropdown").classList.toggle("hidden");
     }
-    if (action === "logout") {
-      storage.remove(K.session);
-      location.href = "index.html";
+    if (action === "logout") logout();
+    if (action === "deposit") openDepositModal();
+    if (action === "wallet-view") {
+      if ($("userDropdown")) $("userDropdown").classList.add("hidden");
+      location.hash = "#wallet";
     }
     if (action === "demo") {
-      toast(target.dataset.message || "This action is mocked in the prototype.", "info");
+      toast(target.dataset.message || "This action is not available yet.", "info");
+    }
+  });
+
+  document.addEventListener("click", (e) => {
+    const pageButton = e.target.closest("[data-order-page]");
+    if (pageButton) {
+      stateOrderPage = Number(pageButton.dataset.orderPage) || 1;
+      loadOrders();
+      return;
+    }
+    const tab = e.target.closest("[data-order-tab]");
+    if (tab) {
+      stateOrderFilter = tab.dataset.orderTab;
+      stateOrderPage = 1;
+      loadOrders();
+      return;
+    }
+    const cancel = e.target.closest("[data-cancel]");
+    if (cancel) {
+      cancelMyOrder(cancel.dataset.cancel);
+      return;
+    }
+    const refill = e.target.closest("[data-refill]");
+    if (refill) {
+      refillMyOrder(refill.dataset.refill);
+      return;
+    }
+    const cat = e.target.closest("[data-cat]");
+    if (cat) {
+      const id = cat.dataset.cat;
+      if (stateSvc.expanded.has(id)) stateSvc.expanded.delete(id);
+      else stateSvc.expanded.add(id);
+      paintServiceList();
+      return;
+    }
+    const platform = e.target.closest("[data-platform]");
+    if (platform) {
+      stateSvc.platform = platform.dataset.platform;
+      stateSvc.category = "all";
+      stateSvc.expanded.clear();
+      paintPlatformRow();
+      loadServices();
+      return;
+    }
+    const buy = e.target.closest("[data-buy]");
+    if (buy) {
+      window.__prefillServiceCode = buy.dataset.buy;
+      location.hash = "#new-order";
+      return;
+    }
+    const expandAll = e.target.closest('[data-action="expand-all"]');
+    if (expandAll) {
+      const cats = filteredServiceGroups();
+      const allOpen = cats.every((c) => stateSvc.expanded.has(c.id));
+      cats.forEach((c) => (allOpen ? stateSvc.expanded.delete(c.id) : stateSvc.expanded.add(c.id)));
+      paintServiceList();
+      return;
+    }
+    const svcSearch = e.target.closest('[data-action="svc-search"]');
+    if (svcSearch) {
+      const input = $("svcSearch");
+      if (input) {
+        stateSvc.search = input.value;
+        stateSvc.category = "all";
+        loadServices();
+      }
+    }
+  });
+
+  document.addEventListener("input", (e) => {
+    if (e.target.id === "ordersSearch") {
+      clearTimeout(ordersSearchTimer);
+      ordersSearchTimer = setTimeout(() => {
+        stateOrderSearch = e.target.value;
+        stateOrderPage = 1;
+        loadOrders();
+      }, 300);
+    }
+    if (e.target.id === "svcSearch") {
+      clearTimeout(servicesSearchTimer);
+      servicesSearchTimer = setTimeout(() => {
+        stateSvc.search = e.target.value;
+        stateSvc.category = "all";
+        loadServices();
+      }, 300);
+    }
+  });
+
+  document.addEventListener("change", (e) => {
+    if (e.target.id === "svcGuarantee") {
+      stateSvc.guarantee = e.target.value;
+      paintServiceList();
+    }
+    if (e.target.id === "svcCategory") {
+      stateSvc.category = e.target.value;
+      paintServiceList();
     }
   });
 }
@@ -922,7 +1042,7 @@ function currentRoute() {
   return hash || "orders";
 }
 
-function renderView() {
+async function renderView() {
   const route = currentRoute();
   const host = $("view");
   if (!host) return;
@@ -939,13 +1059,16 @@ function renderView() {
 
   if (route === "orders") {
     host.innerHTML = ordersView();
-    refreshOrders();
+    await loadOrders();
   } else if (route === "services") {
     host.innerHTML = servicesView();
-    refreshServices();
+    await loadServices();
   } else if (route === "new-order") {
     host.innerHTML = newOrderView();
-    setupNewOrder();
+    await setupNewOrder();
+  } else if (route === "wallet") {
+    host.innerHTML = walletView();
+    await loadWalletView();
   } else {
     host.innerHTML = comingSoonView(VIEW_TITLES[route] || "Coming soon");
   }
@@ -954,78 +1077,151 @@ function renderView() {
 }
 
 /* ------------------------------------------------------------------ orders */
+const ORDER_TABS = [
+  { key: "all", label: "All" },
+  { key: "pending", label: "Pending" },
+  { key: "in_progress", label: "In Progress" },
+  { key: "completed", label: "Completed" },
+  { key: "partial", label: "Partial" },
+  { key: "processing", label: "Processing" },
+  { key: "cancelled", label: "Canceled" },
+  { key: "refunds", label: "Refunds" }
+];
+
+const STATUS_LABELS = {
+  pending: "Pending",
+  in_progress: "In Progress",
+  awaiting: "Processing",
+  completed: "Completed",
+  partial: "Partial",
+  cancelled: "Canceled",
+  canceled: "Canceled",
+  refunded: "Refunded",
+  failed: "Failed",
+  dead_letter: "Failed"
+};
+
+const STATUS_STYLE = {
+  pending: "bg-slate-100 text-slate-600 ring-slate-200",
+  in_progress: "bg-blue-50 text-blue-700 ring-blue-200",
+  awaiting: "bg-violet-50 text-violet-700 ring-violet-200",
+  completed: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  partial: "bg-amber-50 text-amber-700 ring-amber-200",
+  cancelled: "bg-rose-50 text-rose-700 ring-rose-200",
+  refunded: "bg-teal-50 text-teal-700 ring-teal-200",
+  failed: "bg-rose-50 text-rose-700 ring-rose-200",
+  dead_letter: "bg-rose-50 text-rose-700 ring-rose-200"
+};
+
+let stateOrderFilter = "all";
+let stateOrderSearch = "";
+let stateOrderPage = 1;
+let ordersSearchTimer = null;
+
+function statusPill(status) {
+  const key = String(status || "").toLowerCase();
+  const style = STATUS_STYLE[key] || STATUS_STYLE.pending;
+  return '<span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset ' + style + '">' +
+    '<span class="h-1.5 w-1.5 rounded-full bg-current opacity-70"></span>' + escapeHtml(STATUS_LABELS[key] || titleCase(status)) + "</span>";
+}
+
+function depositStatusPill(status) {
+  const key = String(status || "pending").toLowerCase();
+  const labels = { pending: "Pending", approved: "Approved", rejected: "Rejected" };
+  const styles = {
+    pending: "bg-slate-100 text-slate-600 ring-slate-200",
+    approved: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+    rejected: "bg-rose-50 text-rose-700 ring-rose-200"
+  };
+  return '<span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset ' +
+    (styles[key] || styles.pending) + '"><span class="h-1.5 w-1.5 rounded-full bg-current opacity-70"></span>' +
+    escapeHtml(labels[key] || titleCase(status)) + "</span>";
+}
+
 function ordersView() {
   return (
     '<div class="space-y-5">' +
     '<header class="flex flex-wrap items-end gap-3">' +
     '<div><h1 class="text-xl font-extrabold tracking-tight text-[#0F172A] sm:text-2xl">Orders</h1>' +
     '<p class="mt-1 text-sm text-slate-500">Track every delivery, cancel pending orders and request refills.</p></div>' +
-    '<button type="button" data-action="demo" data-message="Export started (mock)." class="ml-auto inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50"><i class="fa-solid fa-download text-xs"></i>Export</button>' +
     "</header>" +
     '<div class="rounded-2xl border border-slate-200/80 bg-white p-4">' +
     '<div class="relative"><i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-400"></i>' +
-    '<input id="ordersSearch" type="search" placeholder="Search orders by ID, service or link…" class="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2.5 pl-9 pr-3 text-sm text-slate-700 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"></div>' +
+    '<input id="ordersSearch" type="search" value="' + escapeHtml(stateOrderSearch) + '" placeholder="Search orders by ID, service or link…" class="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2.5 pl-9 pr-3 text-sm text-slate-700 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"></div>' +
     '<div id="ordersTabs" class="mt-4 flex gap-2 overflow-x-auto pb-1"></div></div>' +
     '<div id="ordersTableHost" class="hidden overflow-hidden rounded-2xl border border-slate-200/80 bg-white md:block"></div>' +
     '<div id="ordersCardsHost" class="space-y-3 md:hidden"></div>' +
+    '<div id="ordersPagination" class="flex items-center justify-between gap-3 text-xs text-slate-500"></div>' +
     "</div>"
   );
 }
 
-function filteredOrders() {
-  const user = currentUser();
-  if (!user) return [];
-  let list = ordersFor(user.username);
-  const search = ($("ordersSearch") ? $("ordersSearch").value : "").trim().toLowerCase();
-  if (search) {
-    list = list.filter((o) =>
-      String(o.id).includes(search) ||
-      (o.platformName + " " + o.typeLabel).toLowerCase().includes(search) ||
-      String(o.link).toLowerCase().includes(search)
-    );
-  }
-  return list;
+function orderTabCount(counts, key) {
+  return Number(counts && counts[key] != null ? counts[key] : 0);
 }
 
-function orderTabs(all) {
-  const counts = statusCounts(all);
-  const tabs = ORDER_TABS;
-  return tabs.map((tab) => {
-    const key = tab === "Refunds" ? "Refunded" : tab;
-    const active = stateOrderFilter === tab;
-    const count = tab === "All" ? counts.All : counts[key] || 0;
+function orderTabs(counts) {
+  return ORDER_TABS.map((tab) => {
+    const active = stateOrderFilter === tab.key;
+    const count = orderTabCount(counts, tab.key);
     return (
-      '<button type="button" data-order-tab="' + tab + '" class="inline-flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition ' +
+      '<button type="button" data-order-tab="' + tab.key + '" class="inline-flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition ' +
       (active ? "bg-blue-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200") + '">' +
-      escapeHtml(tab) +
+      escapeHtml(tab.label) +
       '<span class="rounded-full px-1.5 py-0.5 text-[10px] font-bold ' + (active ? "bg-white/20 text-white" : "bg-white text-slate-500") + '">' + count + "</span></button>"
     );
   }).join("");
 }
 
-let stateOrderFilter = "All";
+function orderServiceName(code) {
+  const svc = serviceByCode(code);
+  return svc ? svc.name : code;
+}
 
-function refreshOrders() {
+function orderAction(order) {
+  if (order.status === "pending") {
+    return '<button type="button" data-cancel="' + escapeHtml(order.id) + '" class="rounded-lg border border-rose-200 px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-50">Cancel</button>';
+  }
+  if (order.status === "completed" || order.status === "partial") {
+    return '<button type="button" data-refill="' + escapeHtml(order.id) + '" class="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">Refill</button>';
+  }
+  return '<span class="text-xs text-slate-300">—</span>';
+}
+
+async function loadOrders() {
   const host = $("ordersTableHost");
   if (!host) return;
-  const all = ordersFor(currentUser().username);
-  $("ordersTabs").innerHTML = orderTabs(all);
+  const params = new URLSearchParams({
+    status: stateOrderFilter,
+    limit: "25",
+    offset: String((stateOrderPage - 1) * 25)
+  });
+  if (stateOrderSearch) params.set("search", stateOrderSearch);
 
-  let list = filteredOrders();
-  if (stateOrderFilter !== "All") {
-    const key = stateOrderFilter === "Refunds" ? "Refunded" : stateOrderFilter;
-    list = list.filter((o) => o.status === key);
+  let data;
+  try {
+    data = await api.get("/me/orders?" + params.toString());
+  } catch (err) {
+    host.classList.remove("hidden");
+    host.innerHTML = '<div class="px-6 py-12 text-center text-sm text-rose-600">' + escapeHtml(errorText(err)) + "</div>";
+    return;
   }
 
-  if (!list.length) {
+  const tabsHost = $("ordersTabs");
+  if (tabsHost) tabsHost.innerHTML = orderTabs(data.counts || {});
+  const orders = Array.isArray(data.orders) ? data.orders : [];
+
+  if (!orders.length) {
     const empty =
       '<div class="flex flex-col items-center gap-2 px-6 py-16 text-center">' +
       '<span class="grid h-12 w-12 place-items-center rounded-2xl bg-slate-100 text-slate-400"><i class="fa-regular fa-folder-open"></i></span>' +
       '<p class="text-sm font-semibold text-slate-700">No orders here yet</p>' +
       '<p class="text-xs text-slate-400">Try another tab or place your first order.</p>' +
       '<a href="#new-order" class="mt-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white">New Order</a></div>';
+    host.classList.remove("hidden");
     host.innerHTML = '<div class="divide-y divide-slate-100">' + empty + "</div>";
-    $("ordersCardsHost").innerHTML = empty;
+    if ($("ordersCardsHost")) $("ordersCardsHost").innerHTML = empty;
+    renderOrderPagination(data.counts || {});
     return;
   }
 
@@ -1037,65 +1233,95 @@ function refreshOrders() {
     '<th class="px-4 py-3 font-semibold">Status</th><th class="px-4 py-3 text-right font-semibold">Action</th>' +
     "</tr></thead><tbody class=\"divide-y divide-slate-100\">";
 
-  const rows = list.map((o) => {
-    let action = '<span class="text-xs text-slate-300">—</span>';
-    if (o.status === "Pending") {
-      action = '<button type="button" data-cancel="' + o.id + '" class="rounded-lg border border-rose-200 px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-50">Cancel</button>';
-    } else if (o.status === "Completed" || o.status === "Partial") {
-      action = '<button type="button" data-refill="' + o.id + '" class="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">Refill</button>';
-    }
+  const rows = orders.map((order) => {
+    const shortId = String(order.id).slice(0, 10);
+    const refunded = Number(order.refunded_cents) > 0
+      ? '<div class="text-[10px] text-emerald-600">' + money(order.refunded_cents) + " refunded</div>"
+      : "";
     return (
       '<tr class="hover:bg-slate-50/60">' +
-      '<td class="whitespace-nowrap px-4 py-3 text-xs font-bold text-slate-500">#' + o.id + "</td>" +
-      '<td class="px-4 py-3"><div class="text-sm font-semibold text-[#0F172A]">' + escapeHtml(o.platformName) + " " + escapeHtml(o.typeLabel) + "</div>" +
-      '<div class="text-xs text-slate-400">[' + escapeHtml(o.tierName) + "] · " + whole(o.qty) + " " + escapeHtml(String(o.unit || o.typeLabel).toLowerCase()) + "</div></td>" +
-      '<td class="px-4 py-3"><a href="' + escapeHtml(o.link) + '" target="_blank" rel="noopener noreferrer" class="block max-w-[220px] break-all text-xs text-blue-600 hover:underline">' + escapeHtml(o.link) + "</a></td>" +
-      '<td class="whitespace-nowrap px-4 py-3 text-sm font-bold text-amber-500">' + money(o.charge) + "</td>" +
-      "<td class=\"px-4 py-3\">" + statusPill(o.status) + "</td>" +
-      '<td class="px-4 py-3 text-right">' + action + "</td></tr>"
+      '<td class="whitespace-nowrap px-4 py-3 text-xs font-bold text-slate-500"><span title="' + escapeHtml(order.id) + '">#' + escapeHtml(shortId) + "</span></td>" +
+      '<td class="px-4 py-3"><div class="text-sm font-semibold text-[#0F172A]">' + escapeHtml(orderServiceName(order.service_code)) + "</div>" +
+      '<div class="text-xs text-slate-400">' + whole(order.quantity) + " units · " + escapeHtml(order.service_code) + "</div></td>" +
+      '<td class="px-4 py-3"><a href="' + escapeHtml(order.target) + '" target="_blank" rel="noopener noreferrer" class="block max-w-[220px] break-all text-xs text-blue-600 hover:underline">' + escapeHtml(order.target) + "</a></td>" +
+      '<td class="whitespace-nowrap px-4 py-3 text-sm font-bold text-amber-500">' + money(order.charge_cents) + refunded + "</td>" +
+      "<td class=\"px-4 py-3\">" + statusPill(order.status) + "</td>" +
+      '<td class="px-4 py-3 text-right">' + orderAction(order) + "</td></tr>"
     );
   }).join("");
 
+  host.classList.remove("hidden");
   host.innerHTML = head + rows + "</tbody></table>";
 
-  $("ordersCardsHost").innerHTML = list.map((o) =>
-    '<article class="rounded-2xl border border-slate-200/80 bg-white p-4">' +
-    '<div class="flex items-center justify-between"><span class="text-xs font-bold text-slate-400">#' + o.id + "</span>" + statusPill(o.status) + "</div>" +
-    '<h3 class="mt-2 text-sm font-semibold text-[#0F172A]">' + escapeHtml(o.platformName) + " " + escapeHtml(o.typeLabel) + "</h3>" +
-    '<p class="text-xs text-slate-400">[' + escapeHtml(o.tierName) + "] · " + whole(o.qty) + "</p>" +
-    '<a href="' + escapeHtml(o.link) + '" target="_blank" rel="noopener noreferrer" class="mt-2 block break-all text-xs text-blue-600">' + escapeHtml(o.link) + "</a>" +
-    '<div class="mt-3 flex items-center justify-between border-t border-slate-100 pt-3"><span class="text-sm font-bold text-amber-500">' + money(o.charge) + "</span>" +
-    (o.status === "Pending"
-      ? '<button type="button" data-cancel="' + o.id + '" class="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-600">Cancel</button>'
-      : o.status === "Completed" || o.status === "Partial"
-        ? '<button type="button" data-refill="' + o.id + '" class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600">Refill</button>'
-        : "") +
-    "</div></article>"
-  ).join("");
+  if ($("ordersCardsHost")) {
+    $("ordersCardsHost").innerHTML = orders.map((order) =>
+      '<article class="rounded-2xl border border-slate-200/80 bg-white p-4">' +
+      '<div class="flex items-center justify-between"><span class="text-xs font-bold text-slate-400" title="' + escapeHtml(order.id) + '">#' + escapeHtml(String(order.id).slice(0, 10)) + "</span>" + statusPill(order.status) + "</div>" +
+      '<h3 class="mt-2 text-sm font-semibold text-[#0F172A]">' + escapeHtml(orderServiceName(order.service_code)) + "</h3>" +
+      '<p class="text-xs text-slate-400">' + whole(order.quantity) + " units</p>" +
+      '<a href="' + escapeHtml(order.target) + '" target="_blank" rel="noopener noreferrer" class="mt-2 block break-all text-xs text-blue-600">' + escapeHtml(order.target) + "</a>" +
+      '<div class="mt-3 flex items-center justify-between border-t border-slate-100 pt-3"><span class="text-sm font-bold text-amber-500">' + money(order.charge_cents) + "</span>" +
+      orderAction(order) + "</div></article>"
+    ).join("");
+  }
+  renderOrderPagination(data.counts || {});
 }
 
-function cancelOrder(id) {
-  const order = allOrders().find((o) => o.id === Number(id));
-  if (!order || order.status !== "Pending") return;
-  const user = currentUser();
-  updateOrder(order.id, { status: "Canceled" });
-  setBalance(user.username, user.balance + order.charge);
-  refreshBalance();
-  refreshOrders();
-  toast("Order #" + order.id + " canceled — " + money(order.charge) + " refunded.", "success");
+function renderOrderPagination(counts) {
+  const host = $("ordersPagination");
+  if (!host) return;
+  const total = orderTabCount(counts, stateOrderFilter);
+  const pages = Math.max(1, Math.ceil(total / 25));
+  const page = Math.min(Math.max(1, stateOrderPage), pages);
+  stateOrderPage = page;
+  host.innerHTML =
+    '<span>Page ' + page + " of " + pages + " · " + total + " order" + (total === 1 ? "" : "s") + "</span>" +
+    '<span class="flex gap-2">' +
+    '<button type="button" data-order-page="' + (page - 1) + '" class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40" ' + (page <= 1 ? "disabled" : "") + '>Previous</button>' +
+    '<button type="button" data-order-page="' + (page + 1) + '" class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40" ' + (page >= pages ? "disabled" : "") + '>Next</button>' +
+    "</span>";
+}
+
+async function cancelMyOrder(id) {
+  try {
+    await api.post("/me/orders/" + encodeURIComponent(id) + "/cancel");
+    toast("Order canceled.", "success");
+    await loadWalletData();
+    await loadOrders();
+  } catch (err) {
+    toast(errorText(err), "error");
+  }
+}
+
+async function refillMyOrder(id) {
+  try {
+    await api.post("/me/orders/" + encodeURIComponent(id) + "/refill");
+    toast("Refill requested.", "success");
+  } catch (err) {
+    toast(errorText(err), "error");
+  }
+}
+
+function startOrdersRefresh() {
+  if (ordersTimer) clearInterval(ordersTimer);
+  ordersTimer = setInterval(() => {
+    if (currentRoute() === "orders" && $("ordersTableHost")) loadOrders();
+  }, 30000);
 }
 
 /* ---------------------------------------------------------------- services */
-const stateSvc = { platform: "all", search: "", guarantee: "all", expanded: new Set() };
+const stateSvc = { platform: "all", search: "", category: "all", guarantee: "all", expanded: new Set(), services: [] };
+let servicesSearchTimer = null;
 
 function servicesView() {
   return (
     '<div class="space-y-5">' +
     '<header><h1 class="text-xl font-extrabold tracking-tight text-[#0F172A] sm:text-2xl">Browse Services</h1>' +
-    '<p class="mt-1 text-sm text-slate-500">1,248 services across every major platform. Prices per 1,000.</p></header>' +
+    '<p class="mt-1 text-sm text-slate-500">Live catalog with current prices per 1,000.</p></header>' +
     '<div class="rounded-2xl border border-slate-200/80 bg-white p-4"><div class="flex flex-col gap-3 md:flex-row">' +
     '<div class="relative flex-1"><i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-400"></i>' +
-    '<input id="svcSearch" type="search" placeholder="Search services, e.g. Instagram followers" class="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2.5 pl-9 pr-3 text-sm text-slate-700 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"></div>' +
+    '<input id="svcSearch" type="search" value="' + escapeHtml(stateSvc.search) + '" placeholder="Search services, e.g. Instagram followers" class="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2.5 pl-9 pr-3 text-sm text-slate-700 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"></div>' +
+    '<select id="svcCategory" class="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-600 outline-none focus:border-blue-300 focus:ring-4 focus:ring-blue-50"></select>' +
     '<select id="svcGuarantee" class="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-600 outline-none focus:border-blue-300 focus:ring-4 focus:ring-blue-50">' +
     '<option value="all">Services Filter: All</option><option value="guaranteed">Guaranteed only</option><option value="not">Not guaranteed</option></select>' +
     '<button type="button" data-action="svc-search" class="rounded-xl bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"><i class="fa-solid fa-magnifying-glass mr-1.5 text-xs"></i>Search</button>' +
@@ -1106,74 +1332,89 @@ function servicesView() {
   );
 }
 
-function refreshServices() {
+async function loadServices() {
+  const host = $("servicesList");
+  if (!host) return;
+  host.innerHTML = '<div class="rounded-2xl border border-slate-200/80 bg-white px-6 py-12 text-center text-sm text-slate-500">Loading services…</div>';
+  const params = new URLSearchParams();
+  if (stateSvc.platform !== "all") params.set("platform", stateSvc.platform);
+  if (stateSvc.search) params.set("search", stateSvc.search);
+  try {
+    stateSvc.services = await api.get("/services" + (params.toString() ? "?" + params.toString() : ""));
+  } catch (err) {
+    host.innerHTML = '<div class="rounded-2xl border border-rose-200 bg-rose-50 px-6 py-12 text-center text-sm text-rose-600">' + escapeHtml(errorText(err)) + "</div>";
+    return;
+  }
   paintPlatformRow();
+  renderCategoryOptions();
   paintServiceList();
 }
-
-const PLATFORM_FILTERS = [
-  "instagram", "tiktok", "youtube", "twitter", "spotify", "telegram", "facebook",
-  "discord", "reddit", "snapchat", "linkedin", "whatsapp", "tumblr", "quora"
-];
 
 function paintPlatformRow() {
   const host = $("platformRow");
   if (!host) return;
-  const entries = [{ id: "all", name: "All", icon: "fa-solid fa-border-all", color: "#0F172A" }].concat(
-    PLATFORM_FILTERS.map((id) => DATA.platformById(id))
-  );
-  const icons = entries.map((p) => {
+  const available = new Set((CATALOG.length ? CATALOG : stateSvc.services).map((s) => s.platform));
+  const platforms = DATA.platforms.filter((p) => available.size === 0 || available.has(p.id));
+  const entries = [{ id: "all", name: "All", icon: "fa-solid fa-border-all", color: "#0F172A" }].concat(platforms);
+  host.innerHTML = entries.map((p) => {
     const active = stateSvc.platform === p.id;
     return '<button type="button" data-platform="' + p.id + '" title="' + escapeHtml(p.name) + '" class="grid h-11 w-11 place-items-center rounded-full border bg-white text-base transition ' +
       (active ? "border-transparent ring-2 ring-blue-500 ring-offset-2" : "border-slate-200 hover:border-slate-300") + '">' +
       '<i class="' + p.icon + '" style="color:' + (p.id === "all" ? "#0F172A" : p.color) + '"></i></button>';
-  }).join("");
-  host.innerHTML = icons +
-    '<button type="button" data-action="demo" data-message="12 more platforms available in the full catalog." class="rounded-full border border-dashed border-slate-300 px-3 py-2 text-xs font-semibold text-slate-500 hover:bg-slate-50">+6 More</button>' +
+  }).join("") +
     '<button type="button" data-action="expand-all" class="ml-auto rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"><i class="fa-solid fa-angles-down mr-1.5"></i>Expand all</button>';
 }
 
-function visibleCategories() {
-  const search = stateSvc.search.trim().toLowerCase();
-  return DATA.categories.filter((cat) => {
-    if (stateSvc.platform !== "all" && cat.platform !== stateSvc.platform) return false;
-    if (stateSvc.guarantee === "guaranteed" && !cat.guaranteed) return false;
-    if (stateSvc.guarantee === "not" && cat.guaranteed) return false;
-    if (!search) return true;
-    return cat.name.toLowerCase().includes(search) || cat.services.some((s) => s.name.toLowerCase().includes(search));
-  });
+function renderCategoryOptions() {
+  const select = $("svcCategory");
+  if (!select) return;
+  const groups = buildGroups(stateSvc.services);
+  select.innerHTML = '<option value="all">All categories</option>' + groups.map((group) =>
+    '<option value="' + escapeHtml(group.id) + '">' + escapeHtml(group.label) + "</option>"
+  ).join("");
+  select.value = groups.some((g) => g.id === stateSvc.category) ? stateSvc.category : "all";
+  stateSvc.category = select.value;
+}
+
+function filteredServiceGroups() {
+  return buildGroups(stateSvc.services.filter((service) => {
+    if (stateSvc.category !== "all" && groupKey(service) !== stateSvc.category) return false;
+    if (stateSvc.guarantee === "guaranteed" && !(Number(service.refill_days) > 0)) return false;
+    if (stateSvc.guarantee === "not" && Number(service.refill_days) > 0) return false;
+    return true;
+  }));
 }
 
 function paintServiceList() {
   const host = $("servicesList");
   if (!host) return;
-  const list = visibleCategories();
-  if (!list.length) {
+  const groups = filteredServiceGroups();
+  if (!groups.length) {
     host.innerHTML = '<div class="rounded-2xl border border-slate-200/80 bg-white px-6 py-14 text-center">' +
       '<p class="text-sm font-semibold text-slate-700">No services match that filter</p>' +
       '<p class="mt-1 text-xs text-slate-400">Try another platform or clear the search.</p></div>';
     return;
   }
-  host.innerHTML = list.map((cat) => {
-    const platform = DATA.platformById(cat.platform);
-    const open = stateSvc.expanded.has(cat.id) || !!stateSvc.search.trim();
-    const rows = cat.services.map((s) =>
-      "<tr class=\"border-t border-slate-100 text-sm\">" +
-      '<td class="px-4 py-3 text-xs font-semibold text-slate-500">' + s.id + "</td>" +
-      '<td class="px-4 py-3 font-medium text-[#0F172A]">' + escapeHtml(s.name) + "</td>" +
-      '<td class="px-4 py-3 font-semibold text-amber-500">' + money(s.rate) + "</td>" +
-      '<td class="px-4 py-3 text-slate-500">' + whole(s.min) + "</td>" +
-      '<td class="px-4 py-3 text-slate-500">' + whole(s.max) + "</td>" +
-      '<td class="px-4 py-3 text-slate-500">' + escapeHtml(s.avg) + "</td>" +
-      '<td class="px-4 py-3 text-right"><button type="button" data-buy="' + s.id + '" class="rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">Buy</button></td></tr>'
+  host.innerHTML = groups.map((group) => {
+    const platform = platformMeta(group.platform);
+    const open = stateSvc.expanded.has(group.id) || !!stateSvc.search.trim();
+    const rows = group.services.map((service) =>
+      '<tr class="border-t border-slate-100 text-sm">' +
+      '<td class="px-4 py-3 text-xs font-semibold text-slate-500">' + escapeHtml(service.public_id) + "</td>" +
+      '<td class="px-4 py-3 font-medium text-[#0F172A]">' + escapeHtml(service.name) + "</td>" +
+      '<td class="px-4 py-3 font-semibold text-amber-500">' + unitMoney(service.price_per_1000_cents) + "</td>" +
+      '<td class="px-4 py-3 text-slate-500">' + whole(service.min_quantity) + "</td>" +
+      '<td class="px-4 py-3 text-slate-500">' + whole(service.max_quantity) + "</td>" +
+      '<td class="px-4 py-3 text-slate-500">' + (Number(service.avg_time_minutes) > 0 ? Number(service.avg_time_minutes) + " min" : "—") + "</td>" +
+      '<td class="px-4 py-3 text-right"><button type="button" data-buy="' + escapeHtml(service.code) + '" class="rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">Buy</button></td></tr>'
     ).join("");
     return (
       '<section class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">' +
-      '<button type="button" data-cat="' + cat.id + '" class="flex w-full items-center gap-3 px-4 py-3 text-left">' +
+      '<button type="button" data-cat="' + escapeHtml(group.id) + '" class="flex w-full items-center gap-3 px-4 py-3 text-left">' +
       '<span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-base" style="color:' + platform.color + ";background:" + platform.tint + '"><i class="' + platform.icon + '"></i></span>' +
-      '<span class="min-w-0 leading-tight"><span class="block truncate text-sm font-bold text-[#0F172A]">' + escapeHtml(cat.name) + "</span>" +
-      '<span class="mt-1 flex items-center gap-2"><span class="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">' + escapeHtml(cat.tag) + "</span></span></span>" +
-      '<span class="ml-auto grid h-6 w-6 place-items-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-500">' + cat.services.length + "</span>" +
+      '<span class="min-w-0 leading-tight"><span class="block truncate text-sm font-bold text-[#0F172A]">' + escapeHtml(group.label) + "</span>" +
+      '<span class="mt-1 flex items-center gap-2"><span class="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">' + escapeHtml(group.tag) + "</span></span></span>" +
+      '<span class="ml-auto grid h-6 w-6 place-items-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-500">' + group.services.length + "</span>" +
       '<i class="fa-solid fa-chevron-down text-xs text-slate-400 transition ' + (open ? "rotate-180" : "") + '"></i></button>' +
       '<div class="' + (open ? "" : "hidden ") + 'overflow-x-auto border-t border-slate-100">' +
       '<table class="w-full min-w-[720px] text-left"><thead class="bg-slate-50/70 text-[10px] uppercase tracking-wide text-slate-400"><tr>' +
@@ -1186,15 +1427,16 @@ function paintServiceList() {
 }
 
 /* --------------------------------------------------------------- new order */
-function newOrderView() {
-  const user = currentUser();
-  const userOrders = user ? ordersFor(user.username) : [];
-  const spent = userOrders
-    .filter((o) => o.status !== "Canceled" && o.status !== "Refunded")
-    .reduce((sum, o) => sum + o.charge, 0);
-  const balance = user ? user.balance : 0;
-  const serviceCount = DATA.categories.reduce((total, cat) => total + cat.services.length, 0);
+let newOrderAbort = null;
+let quoteTimer = null;
+let quoteSequence = 0;
+// { signature, key }: a retry of the same order reuses its key, so a lost reply
+// can never charge the customer twice.
+let currentSubmitKey = null;
+let bulkRetryKey = null;
+let submittingOrder = false;
 
+function newOrderView() {
   return (
     '<div class="space-y-5">' +
     '<header><h1 class="text-xl font-extrabold tracking-tight text-[#0F172A] sm:text-2xl">New Order</h1>' +
@@ -1202,35 +1444,31 @@ function newOrderView() {
 
     '<div class="grid gap-4 sm:grid-cols-3">' +
     '<div class="flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">' +
-    '<div class="flex-1 p-5">' +
-    '<div class="flex items-start justify-between gap-3">' +
+    '<div class="flex-1 p-5"><div class="flex items-start justify-between gap-3">' +
     '<span class="grid h-10 w-10 place-items-center rounded-xl bg-blue-50 text-blue-600"><i class="fa-solid fa-wallet"></i></span>' +
     '<span class="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">Account</span></div>' +
-    '<div class="mt-3 text-2xl font-extrabold tracking-tight text-ink">' + money(balance) + "</div>" +
+    '<div id="noBalanceCard" class="mt-3 text-2xl font-extrabold tracking-tight text-ink">$0.00</div>' +
     '<div class="text-xs font-medium text-slate-500">Account Balance</div></div>' +
-    '<button type="button" data-action="demo" data-message="Deposits are mocked in this prototype." class="flex w-full items-center justify-center gap-1.5 bg-blue-50 py-2.5 text-xs font-bold text-blue-700 transition hover:bg-blue-100">Add Funds <i class="fa-solid fa-arrow-right text-[10px]"></i></button>' +
+    '<button type="button" data-action="deposit" class="flex w-full items-center justify-center gap-1.5 bg-blue-50 py-2.5 text-xs font-bold text-blue-700 transition hover:bg-blue-100">Add Funds <i class="fa-solid fa-arrow-right text-[10px]"></i></button>' +
     "</div>" +
 
     '<div class="flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">' +
-    '<div class="flex-1 p-5">' +
-    '<div class="flex items-start justify-between gap-3">' +
+    '<div class="flex-1 p-5"><div class="flex items-start justify-between gap-3">' +
     '<span class="grid h-10 w-10 place-items-center rounded-xl bg-emerald-50 text-emerald-600"><i class="fa-solid fa-receipt"></i></span>' +
     '<span class="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">History</span></div>' +
-    '<div class="mt-3 text-2xl font-extrabold tracking-tight text-ink">' + whole(userOrders.length) + "</div>" +
+    '<div id="noOrdersCard" class="mt-3 text-2xl font-extrabold tracking-tight text-ink">0</div>' +
     '<div class="text-xs font-medium text-slate-500">My Orders</div></div>' +
     '<a href="#orders" class="flex w-full items-center justify-center gap-1.5 bg-emerald-50 py-2.5 text-xs font-bold text-emerald-700 transition hover:bg-emerald-100">See Orders <i class="fa-solid fa-arrow-right text-[10px]"></i></a>' +
     "</div>" +
 
     '<div class="flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">' +
-    '<div class="flex-1 p-5">' +
-    '<div class="flex items-start justify-between gap-3">' +
+    '<div class="flex-1 p-5"><div class="flex items-start justify-between gap-3">' +
     '<span class="grid h-10 w-10 place-items-center rounded-xl bg-rose-50 text-rose-600"><i class="fa-solid fa-coins"></i></span>' +
     '<span class="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">Lifetime</span></div>' +
-    '<div class="mt-3 text-2xl font-extrabold tracking-tight text-ink">' + money(spent) + "</div>" +
+    '<div id="noSpentCard" class="mt-3 text-2xl font-extrabold tracking-tight text-ink">$0.00</div>' +
     '<div class="text-xs font-medium text-slate-500">Total Spent</div></div>' +
-    '<a href="#invoice" class="flex w-full items-center justify-center gap-1.5 bg-rose-50 py-2.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100">View Invoices <i class="fa-solid fa-arrow-right text-[10px]"></i></a>' +
-    "</div>" +
-    "</div>" +
+    '<a href="#wallet" class="flex w-full items-center justify-center gap-1.5 bg-rose-50 py-2.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100">View Wallet <i class="fa-solid fa-arrow-right text-[10px]"></i></a>' +
+    "</div></div>" +
 
     '<div id="noPreselectBar" class="hidden items-center gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3">' +
     '<i class="fa-solid fa-circle-info text-blue-500"></i>' +
@@ -1239,7 +1477,6 @@ function newOrderView() {
     "</div>" +
 
     '<div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">' +
-
     '<form id="newOrderForm" class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6">' +
     '<div class="flex gap-1 rounded-full bg-slate-100 p-1.5">' +
     '<button type="button" data-no-tab="order" class="flex-1 rounded-full bg-white px-3 py-2 text-xs font-bold text-blue-600 shadow-sm transition sm:text-sm">New Order</button>' +
@@ -1259,8 +1496,7 @@ function newOrderView() {
     '<span id="catButtonLabel" class="min-w-0 flex-1 truncate text-slate-400">Select category</span>' +
     '<i class="fa-solid fa-chevron-down shrink-0 text-[10px] text-slate-400"></i></button>' +
     '<div id="catPanel" class="absolute left-0 right-0 z-30 mt-2 hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">' +
-    '<div class="border-b border-slate-100 p-2">' +
-    '<input id="catSearch" type="search" placeholder="Search categories…" class="w-full rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs text-slate-700 outline-none focus:border-blue-300 focus:bg-white"></div>' +
+    '<div class="border-b border-slate-100 p-2"><input id="catSearch" type="search" placeholder="Search categories…" class="w-full rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs text-slate-700 outline-none focus:border-blue-300 focus:bg-white"></div>' +
     '<div id="catList" class="max-h-60 overflow-y-auto p-1.5"></div></div></div></div>' +
 
     '<div class="block sm:col-span-2"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Service</span>' +
@@ -1270,8 +1506,7 @@ function newOrderView() {
     '<span id="svcButtonLabel" class="min-w-0 flex-1 text-xs text-slate-400">Choose a category first</span>' +
     '<i class="fa-solid fa-chevron-down mt-1 shrink-0 text-[10px] text-slate-400"></i></button>' +
     '<div id="svcPanel" class="absolute left-0 right-0 z-30 mt-2 hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">' +
-    '<div class="border-b border-slate-100 p-2">' +
-    '<input id="svcSearch" type="search" placeholder="Search services by name or ID…" class="w-full rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs text-slate-700 outline-none focus:border-blue-300 focus:bg-white"></div>' +
+    '<div class="border-b border-slate-100 p-2"><input id="svcSearch" type="search" placeholder="Search services by name or ID…" class="w-full rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs text-slate-700 outline-none focus:border-blue-300 focus:bg-white"></div>' +
     '<div id="svcList" class="max-h-72 overflow-y-auto p-1.5"></div></div></div></div>' +
 
     '<label class="block sm:col-span-2"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Link</span>' +
@@ -1287,6 +1522,13 @@ function newOrderView() {
     '<div><span class="mb-1.5 block text-xs font-semibold text-slate-500">Charge</span>' +
     '<div id="noCharge" class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm font-bold text-amber-600">$0.00</div>' +
     '<span class="mt-1.5 block text-xs text-slate-400">Balance: <span id="noBalance" class="font-semibold text-slate-600">$0.00</span></span></div>' +
+
+    '<div id="noDripFields" class="hidden sm:col-span-2 grid gap-4 rounded-xl border border-blue-100 bg-blue-50/40 p-3 sm:grid-cols-2">' +
+    '<label class="block"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Drip runs</span>' +
+    '<input id="noDripRuns" type="number" min="2" max="100" value="2" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-300 focus:ring-4 focus:ring-blue-50"></label>' +
+    '<label class="block"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Interval (minutes)</span>' +
+    '<input id="noDripInterval" type="number" min="5" max="1440" value="60" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-300 focus:ring-4 focus:ring-blue-50"></label>' +
+    '<p class="text-[11px] text-slate-400 sm:col-span-2">The total quantity is split across the runs.</p></div>' +
     "</div>" +
     '<div id="noError" class="mt-4 hidden rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600"></div>' +
     '<button id="noPlaceOrder" type="submit" disabled class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300">' +
@@ -1294,17 +1536,13 @@ function newOrderView() {
     "</div>" +
 
     '<div data-no-panel="search" class="mt-5 hidden">' +
-    '<label class="relative block">' +
-    '<i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-400"></i>' +
-    '<input id="noSearch" type="search" placeholder="Search by service name or ID" class="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2.5 pl-9 pr-3 text-sm text-slate-700 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50">' +
-    "</label>" +
-    '<div id="noSearchResults" class="mt-3 max-h-[420px] space-y-2 overflow-y-auto pr-1"></div>' +
-    "</div>" +
+    '<label class="relative block"><i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-400"></i>' +
+    '<input id="noSearch" type="search" placeholder="Search by service name or ID" class="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2.5 pl-9 pr-3 text-sm text-slate-700 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"></label>' +
+    '<div id="noSearchResults" class="mt-3 max-h-[420px] space-y-2 overflow-y-auto pr-1"></div></div>' +
 
     '<div data-no-panel="bulk" class="mt-5 hidden">' +
     '<label for="bulkInput" class="block text-xs font-semibold text-slate-500">Orders <span class="font-normal text-slate-400">— service ID | link | quantity</span></label>' +
-    '<textarea id="bulkInput" rows="6" spellcheck="false" placeholder="service ID | link | quantity"' +
-    ' class="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 font-mono text-xs leading-6 text-slate-700 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"></textarea>' +
+    '<textarea id="bulkInput" rows="6" spellcheck="false" placeholder="service ID | link | quantity" class="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 font-mono text-xs leading-6 text-slate-700 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"></textarea>' +
     '<p class="mt-1.5 text-[11px] text-slate-400">Service IDs are shown in Browse Services. Every line is checked first — if one line fails, nothing is ordered.</p>' +
     '<ul id="bulkErrors" class="mt-3 hidden space-y-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-600"></ul>' +
     '<div class="mt-3 flex flex-wrap items-center gap-3">' +
@@ -1333,7 +1571,7 @@ function newOrderView() {
 function selectedServiceFromForm() {
   const select = document.getElementById("noService");
   if (!select || !select.value) return null;
-  return DATA.findService(select.value);
+  return serviceByCode(select.value);
 }
 
 function miniStat(label, value) {
@@ -1356,105 +1594,60 @@ function renderSelectedService() {
     return;
   }
 
-  const platform = DATA.platformById(svc.platform);
+  const platform = platformMeta(svc.platform);
   host.innerHTML =
     '<div class="flex items-start gap-3">' +
     '<span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-lg" style="color:' + platform.color + ";background:" + platform.tint + '"><i class="' + platform.icon + '"></i></span>' +
     '<div class="min-w-0">' +
     '<div class="text-sm font-bold leading-snug text-ink">' + escapeHtml(svc.name) + "</div>" +
-    '<div class="mt-1 text-[11px] text-slate-400">Service ID: ' + svc.id + " · " + (svc.guaranteed ? "Guaranteed" : "Not Guaranteed") + "</div>" +
+    '<div class="mt-1 text-[11px] text-slate-400">Service ID: ' + escapeHtml(svc.public_id) + " · " + (Number(svc.refill_days) > 0 ? "Guaranteed" : "Not Guaranteed") + "</div>" +
     "</div></div>" +
     '<div class="mt-4 grid grid-cols-3 gap-1 rounded-xl bg-surface px-2 py-3 text-center">' +
-    miniStat("Completion", svc.avg) +
-    miniStat("Rate", money(svc.rate) + " / 1000") +
-    miniStat("Limits", whole(svc.min) + "–" + whole(svc.max)) +
+    miniStat("Completion", Number(svc.avg_time_minutes) > 0 ? Number(svc.avg_time_minutes) + " min" : "—") +
+    miniStat("Rate", unitMoney(svc.price_per_1000_cents) + " / 1000") +
+    miniStat("Limits", whole(svc.min_quantity) + "–" + whole(svc.max_quantity)) +
     "</div>";
 }
 
 function serviceFullText(svc) {
   return (
-    "ID - " + svc.id + " " + svc.name +
-    " | Start: " + svc.avg +
-    " | " + (svc.guaranteed ? "Refill: 30 days" : "No refill") +
-    " | Min " + whole(svc.min) + " - Max " + whole(svc.max) +
-    " | " + money(svc.rate) + " per 1000"
+    "ID - " + svc.public_id + " " + svc.name +
+    " | Start: " + (Number(svc.avg_time_minutes) > 0 ? Number(svc.avg_time_minutes) + " min" : "—") +
+    " | " + (Number(svc.refill_days) > 0 ? "Refill: " + svc.refill_days + " days" : "No refill") +
+    " | Min " + whole(svc.min_quantity) + " - Max " + whole(svc.max_quantity) +
+    " | " + unitMoney(svc.price_per_1000_cents) + " per 1000"
   );
 }
 
 function serviceLabelHtml(svc) {
   return (
     '<span class="font-semibold text-ink">' + escapeHtml(svc.name) + "</span>" +
-    '<span class="text-slate-500"> | Start: ' + escapeHtml(svc.avg) + " | " +
-    (svc.guaranteed ? "Refill: 30 days" : "No refill") +
-    " | Min " + whole(svc.min) + " - Max " + whole(svc.max) + ' | <span class="font-semibold text-amber-600">' +
-    money(svc.rate) + " per 1000</span></span>"
+    '<span class="text-slate-500"> | Start: ' + (Number(svc.avg_time_minutes) > 0 ? Number(svc.avg_time_minutes) + " min" : "—") + " | " +
+    (Number(svc.refill_days) > 0 ? "Refill: " + svc.refill_days + " days" : "No refill") +
+    " | Min " + whole(svc.min_quantity) + " - Max " + whole(svc.max_quantity) + ' | <span class="font-semibold text-amber-600">' +
+    unitMoney(svc.price_per_1000_cents) + " per 1000</span></span>"
   );
 }
 
 function serviceBadgeHtml(svc) {
-  return '<span class="mr-1.5 inline-flex items-center rounded-md bg-blue-50 px-1.5 py-0.5 align-middle text-[10px] font-bold text-blue-600">ID ' + svc.id + "</span>";
+  return '<span class="mr-1.5 inline-flex items-center rounded-md bg-blue-50 px-1.5 py-0.5 align-middle text-[10px] font-bold text-blue-600">ID ' + escapeHtml(svc.public_id) + "</span>";
 }
 
-function parseBulkLine(text) {
-  let parts = text.split(/\s*\|\s*|\t+/).map((part) => part.trim()).filter(Boolean);
-  if (parts.length !== 3 && text.includes(",")) {
-    parts = text.split(/\s*,\s*/).map((part) => part.trim()).filter(Boolean);
-  }
-  if (parts.length !== 3) return { error: "Use the format: service ID | link | quantity" };
-
-  const [idRaw, linkRaw, qtyRaw] = parts;
-  if (!/^\d+$/.test(idRaw)) return { error: "Service ID must be a number" };
-
-  const svc = DATA.findService(Number(idRaw));
-  if (!svc) return { error: "No service with ID " + idRaw };
-
-  const link = normalizeUrl(linkRaw);
-  if (!link) return { error: "Invalid link" };
-
-  if (!/^\d+$/.test(qtyRaw)) return { error: "Quantity must be a whole number" };
-  const qty = Number(qtyRaw);
-  if (qty < svc.min || qty > svc.max) {
-    return { error: "Quantity must be " + whole(svc.min) + "–" + whole(svc.max) + " for " + svc.name };
-  }
-
-  return { svc, link, qty, charge: chargeOf(svc.rate, qty) };
-}
-
-function validateBulkOrders(raw) {
-  const errors = [];
+async function fetchAllOrders(maxPages) {
+  const pages = Math.max(1, Number(maxPages) || 20);
   const orders = [];
-
-  String(raw || "").split(/\r?\n/).forEach((line, index) => {
-    const text = line.trim();
-    if (!text) return;
-    const parsed = parseBulkLine(text);
-    if (parsed.error) errors.push({ line: index + 1, message: parsed.error });
-    else orders.push({ line: index + 1, svc: parsed.svc, link: parsed.link, qty: parsed.qty, charge: parsed.charge });
-  });
-
-  const total = orders.reduce((sum, row) => sum + row.charge, 0);
-  return { orders, errors, total: Math.round(total * 1000) / 1000 };
-}
-
-function renderBulkErrors(errors) {
-  const host = document.getElementById("bulkErrors");
-  if (!host) return;
-  if (!errors || !errors.length) {
-    host.innerHTML = "";
-    host.classList.add("hidden");
-    return;
+  let total = 0;
+  for (let page = 0; page < pages; page += 1) {
+    const response = await api.get("/me/orders?status=all&limit=500&offset=" + (page * 500));
+    if (page === 0) total = Number((response.counts || {}).all || 0);
+    const batch = Array.isArray(response.orders) ? response.orders : [];
+    orders.push(...batch);
+    if (batch.length < 500) break;
   }
-  host.innerHTML = errors.map((issue) =>
-    '<li class="flex gap-2"><span class="shrink-0 font-semibold">' +
-    (issue.line ? "Line " + issue.line + ":" : "Bulk:") +
-    "</span><span>" + escapeHtml(issue.message) + "</span></li>"
-  ).join("");
-  host.classList.remove("hidden");
+  return { orders, total };
 }
 
-let newOrderAbort = null;
-
-function setupNewOrder() {
+async function setupNewOrder() {
   const platformSelect = $("noPlatform");
   const categorySelect = $("noCategory");
   const serviceSelect = $("noService");
@@ -1465,8 +1658,8 @@ function setupNewOrder() {
   newOrderAbort = new AbortController();
   const signal = newOrderAbort.signal;
 
-  const prefill = window.__prefillService || null;
-  window.__prefillService = null;
+  const prefill = window.__prefillServiceCode || null;
+  window.__prefillServiceCode = null;
 
   const catButton = $("catButton");
   const catPanel = $("catPanel");
@@ -1478,9 +1671,23 @@ function setupNewOrder() {
   const svcList = $("svcList");
   const svcSearch = $("svcSearch");
   const svcButtonLabel = $("svcButtonLabel");
-  const serviceCount = DATA.categories.reduce((total, cat) => total + cat.services.length, 0);
 
-  /* ------------------------------------------------------------- tab bar */
+  /* summary cards from real data */
+  try {
+    const [wallet, orderHistory] = await Promise.all([
+      loadWalletData(),
+      fetchAllOrders()
+    ]);
+    if ($("noBalanceCard")) $("noBalanceCard").textContent = money(wallet.balance_cents);
+    if ($("noOrdersCard")) $("noOrdersCard").textContent = whole(orderHistory.total);
+    const spent = orderHistory.orders.reduce((sum, order) =>
+      sum + Math.max(0, Number(order.charge_cents) - Number(order.refunded_cents)), 0);
+    if ($("noSpentCard")) $("noSpentCard").textContent = money(spent);
+  } catch (err) {
+    /* summary cards are best-effort; the order form still works */
+  }
+
+  /* tab bar */
   const TAB_ACTIVE = "flex-1 rounded-full bg-white px-3 py-2 text-xs font-bold text-blue-600 shadow-sm transition sm:text-sm";
   const TAB_IDLE = "flex-1 rounded-full px-3 py-2 text-xs font-semibold text-slate-500 transition hover:text-slate-700 sm:text-sm";
 
@@ -1501,26 +1708,26 @@ function setupNewOrder() {
     btn.addEventListener("click", () => setTab(btn.dataset.noTab));
   });
 
-  /* --------------------------------------------------- category dropdown */
+  /* category picker */
   function renderCategoryList(query) {
     if (!catList) return;
     const q = String(query || "").trim().toLowerCase();
-    const cats = DATA.categoriesFor(platformSelect.value).filter((cat) => !q || cat.name.toLowerCase().includes(q));
+    const groups = groupsForPlatform(platformSelect.value).filter((group) => !q || group.label.toLowerCase().includes(q));
 
-    if (!cats.length) {
+    if (!groups.length) {
       catList.innerHTML = '<p class="px-3 py-6 text-center text-xs text-slate-400">No categories match</p>';
       return;
     }
 
-    catList.innerHTML = cats.map((cat) => {
-      const platform = DATA.platformById(cat.platform);
-      const active = categorySelect.value === cat.id;
+    catList.innerHTML = groups.map((group) => {
+      const platform = platformMeta(group.platform);
+      const active = categorySelect.value === group.id;
       return (
-        '<button type="button" data-pick-cat="' + cat.id + '" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ' +
+        '<button type="button" data-pick-cat="' + escapeHtml(group.id) + '" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ' +
         (active ? "bg-blue-50" : "hover:bg-slate-50") + '">' +
         '<span class="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-xs" style="color:' + platform.color + ";background:" + platform.tint + '"><i class="' + platform.icon + '"></i></span>' +
-        '<span class="min-w-0 flex-1"><span class="block truncate text-xs font-semibold text-ink">' + escapeHtml(cat.name) + "</span>" +
-        '<span class="block text-[10px] text-slate-400">' + escapeHtml(cat.tag) + " · " + cat.services.length + " services</span></span>" +
+        '<span class="min-w-0 flex-1"><span class="block truncate text-xs font-semibold text-ink">' + escapeHtml(group.label) + "</span>" +
+        '<span class="block text-[10px] text-slate-400">' + escapeHtml(group.tag) + " · " + group.services.length + " services</span></span>" +
         (active ? '<i class="fa-solid fa-check text-[10px] text-blue-600"></i>' : "") +
         "</button>"
       );
@@ -1548,7 +1755,7 @@ function setupNewOrder() {
     catSearch.addEventListener("input", () => renderCategoryList(catSearch.value));
     catSearch.addEventListener("keydown", (e) => {
       if (e.key === "Enter") e.preventDefault();
-      if (e.key === "Escape") catPanel.classList.add("hidden");
+      if (e.key === "Escape" && catPanel) catPanel.classList.add("hidden");
     });
   }
   if (catList) {
@@ -1557,34 +1764,33 @@ function setupNewOrder() {
       if (!pick) return;
       categorySelect.value = pick.dataset.pickCat;
       categorySelect.dispatchEvent(new Event("change", { bubbles: true }));
-      catPanel.classList.add("hidden");
+      if (catPanel) catPanel.classList.add("hidden");
     });
   }
 
-  /* ---------------------------------------------------- service dropdown */
+  /* service picker */
   function renderServiceList(query) {
     if (!svcList) return;
-    const cat = DATA.findCategory(categorySelect.value);
-    if (!cat) {
+    const group = groupsForPlatform(platformSelect.value).find((item) => item.id === categorySelect.value);
+    if (!group) {
       svcList.innerHTML = '<p class="px-3 py-6 text-center text-xs text-slate-400">Choose a category first</p>';
       return;
     }
-
     const q = String(query || "").trim().toLowerCase();
-    const services = cat.services.filter((svc) => !q || svc.name.toLowerCase().includes(q) || String(svc.id).includes(q));
-
+    const services = group.services.filter((svc) =>
+      !q || svc.name.toLowerCase().includes(q) || String(svc.public_id).includes(q) || svc.code.toLowerCase().includes(q)
+    );
     if (!services.length) {
       svcList.innerHTML = '<p class="px-3 py-6 text-center text-xs text-slate-400">No services match</p>';
       return;
     }
-
     svcList.innerHTML = services.map((svc) => {
-      const active = serviceSelect.value === String(svc.id);
+      const active = serviceSelect.value === svc.code;
       return (
-        '<button type="button" data-pick-svc="' + svc.id + '" class="block w-full rounded-xl px-2.5 py-2 text-left transition ' +
+        '<button type="button" data-pick-svc="' + escapeHtml(svc.code) + '" class="block w-full rounded-xl px-2.5 py-2 text-left transition ' +
         (active ? "bg-blue-50" : "hover:bg-slate-50") + '">' +
         '<span class="flex items-start gap-2">' +
-        '<span class="mt-0.5 shrink-0 rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-600">ID ' + svc.id + "</span>" +
+        '<span class="mt-0.5 shrink-0 rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-600">ID ' + escapeHtml(svc.public_id) + "</span>" +
         '<span class="min-w-0 flex-1 text-[11px] leading-relaxed">' + serviceLabelHtml(svc) + "</span>" +
         "</span></button>"
       );
@@ -1618,7 +1824,7 @@ function setupNewOrder() {
     svcSearch.addEventListener("input", () => renderServiceList(svcSearch.value));
     svcSearch.addEventListener("keydown", (e) => {
       if (e.key === "Enter") e.preventDefault();
-      if (e.key === "Escape") svcPanel.classList.add("hidden");
+      if (e.key === "Escape" && svcPanel) svcPanel.classList.add("hidden");
     });
   }
   if (svcList) {
@@ -1627,7 +1833,7 @@ function setupNewOrder() {
       if (!pick) return;
       serviceSelect.value = pick.dataset.pickSvc;
       serviceSelect.dispatchEvent(new Event("change", { bubbles: true }));
-      svcPanel.classList.add("hidden");
+      if (svcPanel) svcPanel.classList.add("hidden");
     });
   }
 
@@ -1643,12 +1849,12 @@ function setupNewOrder() {
     if (e.key === "Escape") closePickers();
   }, { signal });
 
-  /* ---------------------------------------------------------- selection */
+  /* selection */
   function syncPickerLabels() {
-    const cat = DATA.findCategory(categorySelect.value);
+    const group = groupsForPlatform(platformSelect.value).find((item) => item.id === categorySelect.value);
     if (catButtonLabel) {
-      catButtonLabel.textContent = cat ? cat.name + " — " + cat.tag : "Select category";
-      catButtonLabel.className = "min-w-0 flex-1 truncate " + (cat ? "text-slate-700" : "text-slate-400");
+      catButtonLabel.textContent = group ? group.label + " — " + group.tag : "Select category";
+      catButtonLabel.className = "min-w-0 flex-1 truncate " + (group ? "text-slate-700" : "text-slate-400");
     }
 
     const svc = selectedServiceFromForm();
@@ -1664,6 +1870,12 @@ function setupNewOrder() {
     }
   }
 
+  function toggleDripFields(svc) {
+    const box = $("noDripFields");
+    if (!box) return;
+    box.classList.toggle("hidden", !(svc && svc.drip_feed_allowed));
+  }
+
   function syncSelection() {
     const svc = selectedServiceFromForm();
     const qtyInput = $("noQty");
@@ -1673,16 +1885,16 @@ function setupNewOrder() {
 
     if (svc) {
       qtyInput.disabled = false;
-      qtyInput.min = svc.min;
-      qtyInput.max = svc.max;
+      qtyInput.min = svc.min_quantity;
+      qtyInput.max = svc.max_quantity;
       const current = Number(qtyInput.value);
-      if (qtyInput.value !== "" && (!Number.isFinite(current) || current < svc.min || current > svc.max)) {
+      if (qtyInput.value !== "" && (!Number.isFinite(current) || current < svc.min_quantity || current > svc.max_quantity)) {
         qtyInput.value = "";
       }
-      const range = "Min: " + whole(svc.min) + " - Max: " + whole(svc.max);
+      const range = "Min: " + whole(svc.min_quantity) + " - Max: " + whole(svc.max_quantity);
       qtyInput.placeholder = range;
       if ($("noQtyHint")) $("noQtyHint").textContent = range;
-      if ($("noAvgTime")) $("noAvgTime").textContent = svc.avg;
+      if ($("noAvgTime")) $("noAvgTime").textContent = Number(svc.avg_time_minutes) > 0 ? Number(svc.avg_time_minutes) + " min" : "—";
     } else {
       qtyInput.disabled = true;
       qtyInput.value = "";
@@ -1693,37 +1905,26 @@ function setupNewOrder() {
       if ($("noAvgTime")) $("noAvgTime").textContent = "—";
     }
 
+    toggleDripFields(svc);
     syncPickerLabels();
     renderSelectedService();
-    updateCharge();
-  }
-
-  function updateCharge() {
-    const svc = selectedServiceFromForm();
-    const qty = Number($("noQty").value) || 0;
-    $("noCharge").textContent = money(svc ? chargeOf(svc.rate, qty) : 0);
-    const user = currentUser();
-    if ($("noBalance")) $("noBalance").textContent = money(user ? user.balance : 0);
-    if ($("bulkBalance")) $("bulkBalance").textContent = money(user ? user.balance : 0);
+    scheduleQuote();
   }
 
   function fillCategories(selectedCategory, selectedService) {
-    const cats = DATA.categoriesFor(platformSelect.value);
+    const groups = groupsForPlatform(platformSelect.value);
     categorySelect.innerHTML = '<option value="">Select category</option>' +
-      cats.map((c) => '<option value="' + c.id + '">' + escapeHtml(c.name) + " — " + escapeHtml(c.tag) + "</option>").join("");
-    categorySelect.value = selectedCategory && cats.some((c) => c.id === selectedCategory) ? selectedCategory : "";
+      groups.map((group) => '<option value="' + escapeHtml(group.id) + '">' + escapeHtml(group.label) + " — " + escapeHtml(group.tag) + "</option>").join("");
+    categorySelect.value = selectedCategory && groups.some((group) => group.id === selectedCategory) ? selectedCategory : "";
     fillServices(selectedService);
   }
 
   function fillServices(selectedService) {
-    const cat = DATA.findCategory(categorySelect.value);
-    serviceSelect.disabled = !cat;
-    serviceSelect.innerHTML = '<option value="">' + (cat ? "Select service" : "Choose a category first") + "</option>" +
-      (cat
-        ? cat.services.map((s) => '<option value="' + s.id + '">' + escapeHtml(serviceFullText(s)) + "</option>").join("")
-        : "");
-    serviceSelect.value =
-      selectedService && cat && cat.services.some((s) => s.id === Number(selectedService)) ? String(selectedService) : "";
+    const group = groupsForPlatform(platformSelect.value).find((item) => item.id === categorySelect.value);
+    serviceSelect.disabled = !group;
+    serviceSelect.innerHTML = '<option value="">' + (group ? "Select service" : "Choose a category first") + "</option>" +
+      (group ? group.services.map((svc) => '<option value="' + escapeHtml(svc.code) + '">' + escapeHtml(serviceFullText(svc)) + "</option>").join("") : "");
+    serviceSelect.value = selectedService && group && group.services.some((svc) => svc.code === selectedService) ? selectedService : "";
     syncSelection();
   }
 
@@ -1738,16 +1939,17 @@ function setupNewOrder() {
   function showPreselectBar(svc) {
     const bar = $("noPreselectBar");
     if (!bar) return;
-    $("noPreselectName").textContent = svc.name;
+    if ($("noPreselectName")) $("noPreselectName").textContent = svc.name;
     bar.classList.remove("hidden");
     bar.classList.add("flex");
   }
 
-  function applyServiceSelection(id) {
-    const svc = DATA.findService(id);
+  function applyServiceSelection(code) {
+    const svc = serviceByCode(code);
     if (!svc) return;
+    const group = groupsForPlatform(svc.platform).find((item) => item.services.some((itemSvc) => itemSvc.code === svc.code));
     platformSelect.value = svc.platform;
-    fillCategories(svc.category, svc.id);
+    fillCategories(group ? group.id : "", svc.code);
     hidePreselectBar();
     setTab("order");
     const link = $("noLink");
@@ -1757,7 +1959,7 @@ function setupNewOrder() {
     }
   }
 
-  /* ------------------------------------------------------- search panel */
+  /* search panel */
   function renderSearchResults(query) {
     const host = $("noSearchResults");
     if (!host) return;
@@ -1765,16 +1967,13 @@ function setupNewOrder() {
     const q = String(query || "").trim().toLowerCase();
     if (!q) {
       host.innerHTML = '<div class="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-xs text-slate-400">Search all ' +
-        serviceCount + " services by name or ID.</div>";
+        CATALOG.length + " services by name or ID.</div>";
       return;
     }
 
-    const matches = [];
-    DATA.categories.forEach((cat) => {
-      cat.services.forEach((svc) => {
-        if (String(svc.id).includes(q) || svc.name.toLowerCase().includes(q)) matches.push(svc);
-      });
-    });
+    const matches = CATALOG.filter((svc) =>
+      String(svc.public_id).includes(q) || svc.name.toLowerCase().includes(q) || svc.code.toLowerCase().includes(q)
+    );
 
     if (!matches.length) {
       host.innerHTML = '<div class="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-xs text-slate-400">No services match “' +
@@ -1783,13 +1982,13 @@ function setupNewOrder() {
     }
 
     host.innerHTML = matches.slice(0, 40).map((svc) => {
-      const platform = DATA.platformById(svc.platform);
+      const platform = platformMeta(svc.platform);
       return (
-        '<button type="button" data-pick-service="' + svc.id + '" class="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left transition hover:border-blue-200 hover:bg-blue-50/40">' +
-        '<span class="shrink-0 rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-600">' + svc.id + "</span>" +
+        '<button type="button" data-pick-service="' + escapeHtml(svc.code) + '" class="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left transition hover:border-blue-200 hover:bg-blue-50/40">' +
+        '<span class="shrink-0 rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-600">' + escapeHtml(svc.public_id) + "</span>" +
         '<span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-xs" style="color:' + platform.color + ";background:" + platform.tint + '"><i class="' + platform.icon + '"></i></span>' +
         '<span class="min-w-0 flex-1"><span class="block truncate text-xs font-semibold text-ink">' + escapeHtml(svc.name) + "</span>" +
-        '<span class="block text-[10px] text-slate-400">' + money(svc.rate) + " per 1000 · " + escapeHtml(svc.avg) + "</span></span>" +
+        '<span class="block text-[10px] text-slate-400">' + unitMoney(svc.price_per_1000_cents) + " per 1000</span></span>" +
         '<i class="fa-solid fa-arrow-right text-[10px] text-slate-300"></i></button>'
       );
     }).join("");
@@ -1808,11 +2007,37 @@ function setupNewOrder() {
     searchResults.addEventListener("click", (e) => {
       const pick = e.target.closest("[data-pick-service]");
       if (!pick) return;
-      applyServiceSelection(Number(pick.dataset.pickService));
+      applyServiceSelection(pick.dataset.pickService);
     });
   }
 
-  /* ------------------------------------------------------------- events */
+  /* quote / charge */
+  async function updateCharge() {
+    const svc = selectedServiceFromForm();
+    const qty = Number($("noQty").value) || 0;
+    const seq = ++quoteSequence;
+    if ($("noBalance")) $("noBalance").textContent = money(WALLET.balance_cents);
+    if ($("bulkBalance")) $("bulkBalance").textContent = money(WALLET.balance_cents);
+    if (!svc || qty <= 0) {
+      if ($("noCharge")) $("noCharge").textContent = "$0.00";
+      return;
+    }
+    try {
+      const quote = await api.get("/services/" + encodeURIComponent(svc.code) + "/quote?quantity=" + qty);
+      if (seq !== quoteSequence) return;
+      if ($("noCharge")) $("noCharge").textContent = money(quote.charge_cents);
+    } catch (err) {
+      if (seq !== quoteSequence) return;
+      if ($("noCharge")) $("noCharge").textContent = "—";
+    }
+  }
+
+  function scheduleQuote() {
+    clearTimeout(quoteTimer);
+    quoteTimer = setTimeout(updateCharge, 300);
+  }
+
+  /* events */
   platformSelect.addEventListener("change", () => {
     hidePreselectBar();
     fillCategories("", "");
@@ -1825,7 +2050,11 @@ function setupNewOrder() {
     hidePreselectBar();
     syncSelection();
   });
-  $("noQty").addEventListener("input", updateCharge);
+  $("noQty").addEventListener("input", scheduleQuote);
+  ["noDripRuns", "noDripInterval"].forEach((id) => {
+    const node = $(id);
+    if (node) node.addEventListener("input", scheduleQuote);
+  });
 
   const changeButton = $("noChangeButton");
   if (changeButton) {
@@ -1837,152 +2066,394 @@ function setupNewOrder() {
     });
   }
 
-  /* ------------------------------------------------------ initial state */
-  const platformIds = DATA.platforms.filter((p) => DATA.categoriesFor(p.id).length);
-  platformSelect.innerHTML = platformIds
-    .map((p) => '<option value="' + p.id + '">' + escapeHtml(p.name) + "</option>")
-    .join("");
-  platformSelect.value =
-    prefill && platformIds.some((p) => p.id === prefill.platform) ? prefill.platform : platformIds[0].id;
-
-  fillCategories(prefill ? prefill.category : "", prefill ? prefill.serviceId : "");
-
-  if (prefill) {
+  /* initial state */
+  const platformIds = Array.from(new Set(CATALOG.map((svc) => svc.platform)));
+  platformSelect.innerHTML = platformIds.map((id) => '<option value="' + escapeHtml(id) + '">' + escapeHtml(platformMeta(id).name) + "</option>").join("");
+  const prefillSvc = prefill ? serviceByCode(prefill) : null;
+  platformSelect.value = prefillSvc && platformIds.includes(prefillSvc.platform) ? prefillSvc.platform : (platformIds[0] || "");
+  if (prefillSvc) {
+    const group = groupsForPlatform(prefillSvc.platform).find((item) => item.services.some((svc) => svc.code === prefillSvc.code));
+    fillCategories(group ? group.id : "", prefillSvc.code);
     const svc = selectedServiceFromForm();
     if (svc) {
       showPreselectBar(svc);
-      const qty = Number(prefill.qty);
-      if (Number.isFinite(qty) && qty > 0) {
-        $("noQty").value = qty;
-        updateCharge();
-      }
+      setTab("order");
       setTimeout(() => {
         const link = $("noLink");
-        if (!link) return;
-        link.scrollIntoView({ block: "center" });
-        link.focus({ preventScroll: true });
+        if (link) link.focus({ preventScroll: true });
       }, 60);
     }
+  } else {
+    fillCategories("", "");
   }
 
-  /* ---------------------------------------------------------- bulk tab */
+  /* bulk tab */
   const bulkInput = $("bulkInput");
   if (bulkInput) {
     bulkInput.addEventListener("input", () => renderBulkErrors([]));
-    const first = DATA.categories[0] && DATA.categories[0].services[0];
-    const second = DATA.categories[1] && DATA.categories[1].services[0];
+    const first = CATALOG[0];
+    const second = CATALOG[1];
     if (first && second) {
       bulkInput.placeholder =
-        first.id + " | https://www.instagram.com/p/C7xK2mNqR4t/ | " + first.min + "\n" +
-        second.id + " | https://www.instagram.com/p/C8bL9vQpW2s/ | " + second.min;
+        first.public_id + " | https://www.instagram.com/p/example/ | " + first.min_quantity + "\n" +
+        second.public_id + " | https://www.instagram.com/p/example2/ | " + second.min_quantity;
     }
   }
 
   const bulkSubmit = $("bulkSubmit");
   if (bulkSubmit) {
-    bulkSubmit.addEventListener("click", () => {
-      const result = validateBulkOrders($("bulkInput").value);
-      renderBulkErrors(result.errors);
-      if (result.errors.length) return;
+    bulkSubmit.addEventListener("click", async () => {
+      const parsed = parseBulkOrders($("bulkInput").value);
+      const errors = parsed.errors.slice();
+      const rows = parsed.orders;
 
-      if (!result.orders.length) {
-        renderBulkErrors([{ line: 0, message: "Add at least one order line." }]);
-        return;
+      if (!errors.length && !rows.length) {
+        errors.push({ line: 0, message: "Add at least one order line." });
       }
-
-      const user = currentUser();
-      if (!user) return;
-
-      if (result.total > user.balance) {
-        renderBulkErrors([{
-          line: 0,
-          message: "Total " + money(result.total) + " exceeds your balance (" + money(user.balance) + "). Nothing was placed."
-        }]);
-        return;
+      if (!errors.length) {
+        const quotes = await Promise.all(rows.map(async (row) => {
+          try {
+            const quote = await api.get("/services/" + encodeURIComponent(row.service.code) + "/quote?quantity=" + row.qty);
+            return { row, charge: Number(quote.charge_cents) };
+          } catch (err) {
+            errors.push({ line: row.line, message: errorText(err) });
+            return null;
+          }
+        }));
+        if (!errors.length) {
+          const total = quotes.reduce((sum, item) => sum + (item ? item.charge : 0), 0);
+          if (total > Number(WALLET.balance_cents)) {
+            errors.push({ line: 0, message: "Total " + money(total) + " exceeds your balance (" + money(WALLET.balance_cents) + "). Nothing was placed." });
+          } else {
+            bulkSubmit.disabled = true;
+            const placedLines = new Set();
+            try {
+              for (const row of rows) {
+                const body = { service_code: row.service.code, target: row.link, quantity: row.qty };
+                const signature = JSON.stringify(body);
+                if (!bulkRetryKey || bulkRetryKey.signature !== signature) {
+                  bulkRetryKey = { signature: signature, key: uuid() };
+                }
+                await api.post("/orders", body, { headers: { "Idempotency-Key": bulkRetryKey.key } });
+                bulkRetryKey = null;
+                placedLines.add(row.line);
+              }
+              $("bulkInput").value = "";
+              renderBulkErrors([]);
+              toast(rows.length + (rows.length === 1 ? " order placed" : " orders placed"), "success");
+              await loadWalletData();
+              location.hash = "#orders";
+            } catch (err) {
+              // Keep only the lines that were not placed, so a retry cannot buy them twice.
+              $("bulkInput").value = $("bulkInput").value.split(/\r?\n/)
+                .filter((line, index) => !placedLines.has(index + 1)).join("\n");
+              errors.push({ line: 0, message: errorText(err) + (placedLines.size
+                ? " " + placedLines.size + " placed; the lines left above were not." : "") });
+              await loadWalletData().catch(() => {});
+            } finally {
+              bulkSubmit.disabled = false;
+            }
+          }
+        }
       }
-
-      result.orders.forEach((row) => {
-        createOrder({
-          user: user.username,
-          platform: row.svc.platform,
-          platformName: DATA.platformById(row.svc.platform).name,
-          type: row.svc.type,
-          typeLabel: DATA.typeFor(row.svc.platform, row.svc.type).label,
-          unit: row.svc.unit,
-          tier: row.svc.tier,
-          tierName: row.svc.tierName,
-          qty: row.qty,
-          link: row.link,
-          charge: row.charge,
-          status: "Pending"
-        });
-      });
-
-      setBalance(user.username, user.balance - result.total);
-      refreshBalance();
-      $("bulkInput").value = "";
-      renderBulkErrors([]);
-      toast(result.orders.length + (result.orders.length === 1 ? " order placed" : " orders placed"), "success");
-      location.hash = "#orders";
+      renderBulkErrors(errors);
     });
   }
 
-  /* ------------------------------------------------------- place order */
-  form.addEventListener("submit", (e) => {
+  /* place order */
+  form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (submittingOrder) return;
     const svc = selectedServiceFromForm();
     const errorBox = $("noError");
-    errorBox.classList.add("hidden");
-    $("noLinkError").classList.add("hidden");
+    const errorLink = $("noLinkError");
+    if (errorBox) errorBox.classList.add("hidden");
+    if (errorLink) errorLink.classList.add("hidden");
 
     if (!svc) {
-      errorBox.textContent = "Choose a category and service first.";
-      errorBox.classList.remove("hidden");
+      showOrderError("Choose a category and service first.");
       return;
     }
 
     const link = normalizeUrl($("noLink").value);
     if (!link) {
-      $("noLinkError").textContent = "Paste a valid link, e.g. https://www.instagram.com/p/…";
-      $("noLinkError").classList.remove("hidden");
+      if (errorLink) {
+        errorLink.textContent = "Paste a valid link, e.g. https://www.instagram.com/p/…";
+        errorLink.classList.remove("hidden");
+      }
       return;
     }
 
     const qty = Number($("noQty").value);
-    if (!Number.isInteger(qty) || qty < svc.min || qty > svc.max) {
-      errorBox.textContent = "Quantity must be between " + whole(svc.min) + " and " + whole(svc.max) + ".";
-      errorBox.classList.remove("hidden");
+    if (!Number.isInteger(qty) || qty < Number(svc.min_quantity) || qty > Number(svc.max_quantity)) {
+      showOrderError("Quantity must be between " + whole(svc.min_quantity) + " and " + whole(svc.max_quantity) + ".");
       return;
     }
 
-    const charge = chargeOf(svc.rate, qty);
-    const user = currentUser();
-    if (!user) return;
-    if (user.balance < charge) {
-      errorBox.textContent = "Not enough balance (" + money(user.balance) + "). Add funds to continue.";
-      errorBox.classList.remove("hidden");
-      return;
+    const body = { service_code: svc.code, target: link, quantity: qty };
+    if (svc.drip_feed_allowed && $("noDripFields") && !$("noDripFields").classList.contains("hidden")) {
+      const runs = Number($("noDripRuns").value);
+      const interval = Number($("noDripInterval").value);
+      if (!Number.isInteger(runs) || runs < 2 || runs > 100) {
+        showOrderError("Drip runs must be between 2 and 100.");
+        return;
+      }
+      if (!Number.isInteger(interval) || interval < 5 || interval > 1440) {
+        showOrderError("Drip interval must be between 5 and 1440 minutes.");
+        return;
+      }
+      if (qty < Number(svc.min_quantity) * runs) {
+        showOrderError("Drip feed needs at least " + whole(svc.min_quantity) + " units per run (" + whole(Number(svc.min_quantity) * runs) + " total).");
+        return;
+      }
+      body.drip_feed = { runs: runs, interval_minutes: interval };
     }
 
-    createOrder({
-      user: user.username,
-      platform: svc.platform,
-      platformName: DATA.platformById(svc.platform).name,
-      type: svc.type,
-      typeLabel: DATA.typeFor(svc.platform, svc.type).label,
-      unit: svc.unit,
-      tier: svc.tier,
-      tierName: svc.tierName,
-      qty: qty,
-      link: link,
-      charge: charge,
-      status: "Pending"
-    });
-    setBalance(user.username, user.balance - charge);
-    refreshBalance();
-    toast("Order placed for " + whole(qty) + " " + svc.unit.toLowerCase() + ".", "success");
-    location.hash = "#orders";
+    submittingOrder = true;
+    const signature = JSON.stringify(body);
+    if (!currentSubmitKey || currentSubmitKey.signature !== signature) {
+      currentSubmitKey = { signature: signature, key: uuid() };
+    }
+    const submit = $("noPlaceOrder");
+    if (submit) submit.disabled = true;
+    try {
+      await api.post("/orders", body, { headers: { "Idempotency-Key": currentSubmitKey.key } });
+      currentSubmitKey = null;
+      toast("Order placed for " + whole(qty) + " " + serviceTypeLabel(svc).toLowerCase() + ".", "success");
+      await loadWalletData();
+      location.hash = "#orders";
+    } catch (err) {
+      if (err.status === 402) {
+        showOrderError(errorText(err), true);
+      } else {
+        showOrderError(errorText(err));
+      }
+    } finally {
+      submittingOrder = false;
+      if (submit) submit.disabled = !selectedServiceFromForm();
+    }
   });
+
+  function showOrderError(message, addFunds) {
+    const box = $("noError");
+    if (!box) {
+      toast(message, "error");
+      return;
+    }
+    box.innerHTML = escapeHtml(message) +
+      (addFunds ? ' <button type="button" data-action="deposit" class="ml-2 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white">Add funds</button>' : "");
+    box.classList.remove("hidden");
+  }
+
+}
+
+function parseBulkOrders(raw) {
+  const errors = [];
+  const orders = [];
+  String(raw || "").split(/\r?\n/).forEach((line, index) => {
+    const text = line.trim();
+    if (!text) return;
+    let parts = text.split(/\s*\|\s*|\t+/).map((part) => part.trim()).filter(Boolean);
+    if (parts.length !== 3 && text.includes(",")) {
+      parts = text.split(/\s*,\s*/).map((part) => part.trim()).filter(Boolean);
+    }
+    if (parts.length !== 3) {
+      errors.push({ line: index + 1, message: "Use the format: service ID | link | quantity" });
+      return;
+    }
+    const [idRaw, linkRaw, qtyRaw] = parts;
+    const service = serviceByPublicId(idRaw) || serviceByCode(idRaw);
+    if (!service) {
+      errors.push({ line: index + 1, message: "No service with ID " + idRaw });
+      return;
+    }
+    const link = normalizeUrl(linkRaw);
+    if (!link) {
+      errors.push({ line: index + 1, message: "Invalid link" });
+      return;
+    }
+    if (!/^\d+$/.test(qtyRaw)) {
+      errors.push({ line: index + 1, message: "Quantity must be a whole number" });
+      return;
+    }
+    const qty = Number(qtyRaw);
+    if (qty < Number(service.min_quantity) || qty > Number(service.max_quantity)) {
+      errors.push({ line: index + 1, message: "Quantity must be " + whole(service.min_quantity) + "–" + whole(service.max_quantity) + " for " + service.name });
+      return;
+    }
+    orders.push({ line: index + 1, service, link, qty });
+  });
+  return { orders, errors };
+}
+
+function renderBulkErrors(errors) {
+  const host = document.getElementById("bulkErrors");
+  if (!host) return;
+  if (!errors || !errors.length) {
+    host.innerHTML = "";
+    host.classList.add("hidden");
+    return;
+  }
+  host.innerHTML = errors.map((issue) =>
+    '<li class="flex gap-2"><span class="shrink-0 font-semibold">' +
+    (issue.line ? "Line " + issue.line + ":" : "Bulk:") +
+    "</span><span>" + escapeHtml(issue.message) + "</span></li>"
+  ).join("");
+  host.classList.remove("hidden");
+}
+
+/* ----------------------------------------------------------------- wallet */
+function walletView() {
+  return (
+    '<div class="space-y-5">' +
+    '<header class="flex flex-wrap items-end gap-3">' +
+    '<div><h1 class="text-xl font-extrabold tracking-tight text-[#0F172A] sm:text-2xl">Wallet</h1>' +
+    '<p class="mt-1 text-sm text-slate-500">Balance, deposits and every wallet transaction.</p></div>' +
+    '<button type="button" data-action="deposit" class="ml-auto inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-600"><i class="fa-solid fa-wallet text-xs"></i>Deposit</button>' +
+    "</header>" +
+    '<div class="grid gap-4 sm:grid-cols-3">' +
+    '<div class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm"><div class="text-xs font-semibold uppercase tracking-wide text-slate-400">Account Balance</div>' +
+    '<div id="walletBalance" class="mt-2 text-2xl font-extrabold text-ink">$0.00</div></div>' +
+    '<div class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm"><div class="text-xs font-semibold uppercase tracking-wide text-slate-400">Transactions</div>' +
+    '<div id="walletTxCount" class="mt-2 text-2xl font-extrabold text-ink">0</div></div>' +
+    '<div class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm"><div class="text-xs font-semibold uppercase tracking-wide text-slate-400">Deposit requests</div>' +
+    '<div id="walletDepositCount" class="mt-2 text-2xl font-extrabold text-ink">0</div></div>' +
+    "</div>" +
+    '<section class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white"><div class="border-b border-slate-100 px-5 py-3"><h2 class="text-sm font-bold text-ink">Recent transactions</h2></div>' +
+    '<div id="walletTransactions" class="overflow-x-auto"></div></section>' +
+    '<section class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white"><div class="border-b border-slate-100 px-5 py-3"><h2 class="text-sm font-bold text-ink">Deposit requests</h2></div>' +
+    '<div id="walletDeposits" class="overflow-x-auto"></div></section>' +
+    "</div>"
+  );
+}
+
+function walletKindLabel(kind) {
+  const labels = {
+    deposit: "Deposit",
+    order_charge: "Order charge",
+    refund: "Refund",
+    admin_credit: "Admin credit",
+    admin_debit: "Admin debit",
+    referral_commission: "Referral commission"
+  };
+  return labels[kind] || titleCase(kind);
+}
+
+async function loadWalletView() {
+  const [wallet, deposits] = await Promise.all([
+    loadWalletData(),
+    api.get("/me/deposits").catch(() => [])
+  ]);
+  if ($("walletBalance")) $("walletBalance").textContent = money(wallet.balance_cents);
+  if ($("walletTxCount")) $("walletTxCount").textContent = whole((wallet.transactions || []).length);
+  if ($("walletDepositCount")) $("walletDepositCount").textContent = whole((deposits || []).length);
+
+  const txHost = $("walletTransactions");
+  if (txHost) {
+    const rows = wallet.transactions || [];
+    txHost.innerHTML = rows.length
+      ? '<table class="w-full min-w-[640px] text-left"><thead class="bg-slate-50/70 text-[10px] uppercase tracking-wide text-slate-400"><tr>' +
+        '<th class="px-4 py-2.5 font-semibold">Date</th><th class="px-4 py-2.5 font-semibold">Type</th>' +
+        '<th class="px-4 py-2.5 font-semibold">Amount</th><th class="px-4 py-2.5 font-semibold">Balance after</th>' +
+        '<th class="px-4 py-2.5 font-semibold">Note</th></tr></thead><tbody>' +
+        rows.map((tx) =>
+          '<tr class="border-t border-slate-100 text-sm">' +
+          '<td class="px-4 py-3 text-xs text-slate-500">' + escapeHtml(formatDate(tx.created_at)) + "</td>" +
+          '<td class="px-4 py-3 font-medium text-[#0F172A]">' + escapeHtml(walletKindLabel(tx.kind)) + "</td>" +
+          '<td class="px-4 py-3 font-semibold ' + (Number(tx.amount_cents) < 0 ? "text-rose-600" : "text-emerald-600") + '">' +
+          (Number(tx.amount_cents) > 0 ? "+" : "") + money(tx.amount_cents) + "</td>" +
+          '<td class="px-4 py-3 text-slate-500">' + money(tx.balance_after_cents) + "</td>" +
+          '<td class="px-4 py-3 text-xs text-slate-500">' + escapeHtml(tx.note || "—") + "</td></tr>"
+        ).join("") + "</tbody></table>"
+      : '<div class="px-5 py-10 text-center text-sm text-slate-400">No wallet transactions yet.</div>';
+  }
+
+  const depHost = $("walletDeposits");
+  if (depHost) {
+    const rows = deposits || [];
+    depHost.innerHTML = rows.length
+      ? '<table class="w-full min-w-[640px] text-left"><thead class="bg-slate-50/70 text-[10px] uppercase tracking-wide text-slate-400"><tr>' +
+        '<th class="px-4 py-2.5 font-semibold">Date</th><th class="px-4 py-2.5 font-semibold">Amount</th>' +
+        '<th class="px-4 py-2.5 font-semibold">Method</th><th class="px-4 py-2.5 font-semibold">Reference</th>' +
+        '<th class="px-4 py-2.5 font-semibold">Status</th></tr></thead><tbody>' +
+        rows.map((deposit) =>
+          '<tr class="border-t border-slate-100 text-sm">' +
+          '<td class="px-4 py-3 text-xs text-slate-500">' + escapeHtml(formatDate(deposit.created_at)) + "</td>" +
+          '<td class="px-4 py-3 font-semibold text-amber-500">' + money(deposit.amount_cents) + "</td>" +
+          '<td class="px-4 py-3 text-slate-500">' + escapeHtml(titleCase(deposit.method)) + "</td>" +
+          '<td class="px-4 py-3 text-xs text-slate-500">' + escapeHtml(deposit.reference || "—") + "</td>" +
+          '<td class="px-4 py-3">' + depositStatusPill(deposit.status) + "</td></tr>"
+        ).join("") + "</tbody></table>"
+      : '<div class="px-5 py-10 text-center text-sm text-slate-400">No deposit requests yet.</div>';
+  }
+}
+
+/* --------------------------------------------------------------- deposit UI */
+async function openDepositModal() {
+  const modal = $("depositModal");
+  if (!modal) return;
+  await loadWalletData().catch(() => {});
+  if ($("noBalanceCard")) $("noBalanceCard").textContent = money(WALLET.balance_cents);
+  if ($("noBalance")) $("noBalance").textContent = money(WALLET.balance_cents);
+  if ($("bulkBalance")) $("bulkBalance").textContent = money(WALLET.balance_cents);
+  const error = $("depositError");
+  if (error) {
+    error.textContent = "";
+    error.classList.add("hidden");
+  }
+  const form = $("depositForm");
+  if (form) form.reset();
+  modal.classList.remove("hidden");
+  modal.classList.add("flex");
+  const amount = $("depositAmount");
+  if (amount) setTimeout(() => amount.focus(), 30);
+}
+
+function closeDepositModal() {
+  const modal = $("depositModal");
+  if (!modal) return;
+  modal.classList.add("hidden");
+  modal.classList.remove("flex");
+}
+
+async function submitDeposit(event) {
+  event.preventDefault();
+  const error = $("depositError");
+  const amountInput = $("depositAmount");
+  const methodInput = $("depositMethod");
+  const referenceInput = $("depositReference");
+  const amount = Math.round(Number(amountInput.value) * 100);
+  if (!Number.isInteger(amount) || amount < 1) {
+    showDepositError("Enter a valid amount.");
+    return;
+  }
+  const submit = $("depositSubmit");
+  if (submit) submit.disabled = true;
+  try {
+    await api.post("/me/deposits", {
+      amount_cents: amount,
+      method: methodInput.value,
+      reference: (referenceInput.value || "").trim() || null
+    });
+    closeDepositModal();
+    toast("Deposit request sent — it will appear after approval", "success");
+    await loadWalletData().catch(() => {});
+    if ($("noBalanceCard")) $("noBalanceCard").textContent = money(WALLET.balance_cents);
+    if ($("noBalance")) $("noBalance").textContent = money(WALLET.balance_cents);
+    if ($("bulkBalance")) $("bulkBalance").textContent = money(WALLET.balance_cents);
+    if (currentRoute() === "wallet") await loadWalletView();
+  } catch (err) {
+    showDepositError(errorText(err));
+  } finally {
+    if (submit) submit.disabled = false;
+  }
+}
+
+function showDepositError(message) {
+  const error = $("depositError");
+  if (!error) return;
+  error.textContent = message;
+  error.classList.remove("hidden");
 }
 
 /* --------------------------------------------------------------- coming soon */
@@ -1991,28 +2462,9 @@ function comingSoonView(title) {
     '<div class="mx-auto max-w-xl rounded-2xl border border-slate-200/80 bg-white p-10 text-center shadow-sm">' +
     '<span class="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-blue-50 text-blue-600"><i class="fa-solid fa-wand-magic-sparkles text-lg"></i></span>' +
     '<h1 class="mt-4 text-xl font-extrabold text-[#0F172A]">' + escapeHtml(title) + "</h1>" +
-    '<p class="mt-2 text-sm text-slate-500">This section is a placeholder in the prototype. Orders, services and the wallet are fully interactive.</p>' +
+    '<p class="mt-2 text-sm text-slate-500">This section is not connected yet. Orders, services and the wallet are fully live.</p>' +
     '<a href="#orders" class="mt-5 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"><i class="fa-solid fa-arrow-left text-xs"></i>Back to orders</a></div>'
   );
-}
-
-/* --------------------------------------------------------------- simulation */
-function startSimulation() {
-  setInterval(() => {
-    const user = currentUser();
-    if (!user) return;
-    const list = ordersFor(user.username);
-    const inProgress = list.filter((o) => o.status === "In Progress");
-    const pending = list.filter((o) => o.status === "Pending");
-    if (!inProgress.length && !pending.length) return;
-
-    if (inProgress.length) {
-      updateOrder(inProgress[0].id, { status: "Completed" });
-    } else {
-      updateOrder(pending[0].id, { status: "In Progress" });
-    }
-    if (currentRoute() === "orders" && $("ordersTabs")) refreshOrders();
-  }, 20000);
 }
 
 /* ------------------------------------------------------------- page routing */
@@ -2031,79 +2483,21 @@ document.addEventListener("DOMContentLoaded", () => {
     if (demo) {
       e.preventDefault();
       toast(demo.dataset.demo, "info");
-      return;
-    }
-    const tab = e.target.closest("[data-order-tab]");
-    if (tab) {
-      stateOrderFilter = tab.dataset.orderTab;
-      refreshOrders();
-      return;
-    }
-    const cancel = e.target.closest("[data-cancel]");
-    if (cancel) {
-      cancelOrder(cancel.dataset.cancel);
-      return;
-    }
-    const refill = e.target.closest("[data-refill]");
-    if (refill) {
-      toast("Refill requested for order #" + refill.dataset.refill + ".", "info");
-      return;
-    }
-    const cat = e.target.closest("[data-cat]");
-    if (cat) {
-      const id = cat.dataset.cat;
-      if (stateSvc.expanded.has(id)) stateSvc.expanded.delete(id);
-      else stateSvc.expanded.add(id);
-      paintServiceList();
-      return;
-    }
-    const platform = e.target.closest("[data-platform]");
-    if (platform) {
-      stateSvc.platform = platform.dataset.platform;
-      paintPlatformRow();
-      paintServiceList();
-      return;
-    }
-    const buy = e.target.closest("[data-buy]");
-    if (buy) {
-      const svc = DATA.findService(buy.dataset.buy);
-      if (!svc) return;
-      window.__prefillService = { platform: svc.platform, category: svc.category, serviceId: svc.id };
-      location.hash = "#new-order";
-      return;
-    }
-    const expandAll = e.target.closest('[data-action="expand-all"]');
-    if (expandAll) {
-      const cats = visibleCategories();
-      const allOpen = cats.every((c) => stateSvc.expanded.has(c.id));
-      cats.forEach((c) => (allOpen ? stateSvc.expanded.delete(c.id) : stateSvc.expanded.add(c.id)));
-      paintServiceList();
-      return;
-    }
-    const svcSearch = e.target.closest('[data-action="svc-search"]');
-    if (svcSearch) {
-      const input = $("svcSearch");
-      if (input) {
-        stateSvc.search = input.value;
-        paintServiceList();
-      }
     }
   });
 
-  document.addEventListener("input", (e) => {
-    if (e.target.id === "ordersSearch" && $("ordersTabs")) refreshOrders();
-    if (e.target.id === "svcSearch") {
-      stateSvc.search = e.target.value;
-      paintServiceList();
-    }
+  document.addEventListener("click", (e) => {
+    const close = e.target.closest("[data-close-deposit]");
+    if (close) closeDepositModal();
   });
-
-  document.addEventListener("change", (e) => {
-    if (e.target.id === "svcGuarantee") {
-      stateSvc.guarantee = e.target.value;
-      paintServiceList();
-    }
-  });
+  const depositForm = $("depositForm");
+  if (depositForm) depositForm.addEventListener("submit", submitDeposit);
+  const depositModal = $("depositModal");
+  if (depositModal) {
+    depositModal.addEventListener("click", (e) => {
+      if (e.target === depositModal) closeDepositModal();
+    });
+  }
 
   if (page === "index") initIndex();
   if (page === "service") initServicePage();
