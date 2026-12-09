@@ -37,6 +37,8 @@ from .models import (
 from .providers.registry import AdapterRegistry
 from .pricing import quote
 from .queue_manager import QueueManager
+from .tickets.routes import admin_router as tickets_admin_router
+from .tickets.routes import router as tickets_router
 from .urlresolver import UnresolvableTarget, UrlResolver
 from .wallet import InsufficientFunds, apply as wallet_apply
 from .worker import WorkerPool
@@ -84,7 +86,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(auth_router)
     app.include_router(me_router)
+    app.include_router(tickets_router)
     app.include_router(admin_router)
+    app.include_router(tickets_admin_router)
 
     async def admin_guard(
         request: Request,

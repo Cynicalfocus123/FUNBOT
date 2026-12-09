@@ -68,4 +68,12 @@ class Settings(BaseSettings):
     #: Smallest accepted customer deposit request, in integer cents.
     min_deposit_cents: int = Field(default=100, ge=1)
 
+    # Support tickets ----------------------------------------------------------
+    #: Where ticket attachments are stored (random file names, never the upload name).
+    ticket_upload_dir: Path = Field(default=Path("data/uploads/tickets"))
+    #: Attachments accepted per reply.
+    ticket_max_attachments: int = Field(default=3, ge=1, le=20)
+    #: Largest accepted attachment, in bytes (2 MB).
+    ticket_max_attachment_bytes: int = Field(default=2 * 1024 * 1024, ge=1024)
+
     log_level: str = "INFO"

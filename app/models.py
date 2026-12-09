@@ -9,9 +9,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Mapping
+from typing import Any, Literal, Mapping
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class Platform(str, Enum):
@@ -79,6 +79,36 @@ class WalletKind(str, Enum):
     ADMIN_CREDIT = "admin_credit"
     ADMIN_DEBIT = "admin_debit"
     REFERRAL_COMMISSION = "referral_commission"
+
+
+class TicketCategory(str, Enum):
+    """What a support ticket is about."""
+
+    ORDER = "order"
+    PAYMENT = "payment"
+    REFILL = "refill"
+    API = "api"
+    ACCOUNT = "account"
+    OTHER = "other"
+
+
+class TicketPriority(str, Enum):
+    """Triage level. Customers may never raise a ticket to ``urgent``."""
+
+    LOW = "low"
+    NORMAL = "normal"
+    HIGH = "high"
+    URGENT = "urgent"
+
+
+class TicketStatus(str, Enum):
+    """Ticket lifecycle: staff and customer take turns on the pending states."""
+
+    OPEN = "open"
+    PENDING_CUSTOMER = "pending_customer"
+    PENDING_STAFF = "pending_staff"
+    RESOLVED = "resolved"
+    CLOSED = "closed"
 
 
 @dataclass(slots=True)
@@ -610,3 +640,265 @@ class RefillView(BaseModel):
             decided_at=row["decided_at"],
             note=row["note"],
         )
+
+
+# --------------------------------------------------------------------------- #
+# Admin (/admin) request schemas
+# --------------------------------------------------------------------------- #
+def _strip_text(value: Any) -> Any:
+    """Shared ``mode="before"`` cleaner: trim strings, leave other types alone."""
+    return value.strip() if isinstance(value, str) else value
+
+
+class BanUserRequest(BaseModel):
+    """Body of ``POST /admin/users/{public_id}/ban``."""
+
+    reason: str = Field(min_length=3, max_length=500)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def _clean_reason(cls, value: Any) -> Any:
+        return _strip_text(value)
+
+
+class RoleUpdateRequest(BaseModel):
+    """Body of ``POST /admin/users/{public_id}/role``."""
+
+    role: Role
+
+
+class BalanceAdjustRequest(BaseModel):
+    """Body of ``POST /admin/users/{public_id}/balance``.
+
+    ``amount_cents`` is signed: positive credits, negative debits. Money stays
+    integer cents, and the operator must explain the movement.
+    """
+
+    amount_cents: int
+    note: str = Field(min_length=3, max_length=500)
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def _clean_note(cls, value: Any) -> Any:
+        return _strip_text(value)
+
+    @field_validator("amount_cents")
+    @classmethod
+    def _non_zero(cls, value: int) -> int:
+        if value == 0:
+            raise ValueError("amount_cents must be a non-zero amount")
+        return value
+
+
+class NoteRequest(BaseModel):
+    """A mandatory operator note (deposit and refill rejections)."""
+
+    note: str = Field(min_length=3, max_length=500)
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def _clean_note(cls, value: Any) -> Any:
+        return _strip_text(value)
+
+
+class ServiceCreateRequest(BaseModel):
+    """Body of ``POST /admin/services``."""
+
+    code: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9_]+$")
+    platform: Platform
+    target_kind: TargetKind
+    action: str = Field(min_length=1, max_length=32)
+    name: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=2000)
+    min_quantity: int = Field(default=1, ge=1)
+    max_quantity: int = Field(default=1_000_000, ge=1)
+    price_per_1000_cents: int = Field(default=0, ge=0)
+    cost_per_1000_cents: int = Field(default=0, ge=0)
+    provider_code: str = Field(default="manual", min_length=1, max_length=64)
+    enabled: bool = True
+    provider_service_id: str | None = Field(default=None, max_length=128)
+    fallback_provider_code: str | None = Field(default=None, max_length=64)
+    fallback_provider_service_id: str | None = Field(default=None, max_length=128)
+    category_id: int | None = None
+    tier: str | None = Field(default=None, max_length=32)
+    refill_days: int = Field(default=0, ge=0, le=3650)
+    start_time_text: str | None = Field(default=None, max_length=64)
+    avg_time_minutes: int | None = Field(default=None, ge=0)
+    drip_feed_allowed: bool = False
+    cancel_allowed: bool = True
+    tags: str | None = Field(default=None, max_length=500)
+    sort_order: int = 0
+    public_id: int | None = Field(
+        default=None, ge=1, description="Customer-facing number; auto-assigned if omitted"
+    )
+
+    @model_validator(mode="after")
+    def _quantity_bounds(self) -> "ServiceCreateRequest":
+        if self.max_quantity < self.min_quantity:
+            raise ValueError("max_quantity must be greater than or equal to min_quantity")
+        return self
+
+
+class ServicePatchRequest(BaseModel):
+    """Body of ``PATCH /admin/services/{code}``: every editable catalog field.
+
+    Only the fields the operator actually sent are applied (``model_fields_set``),
+    so an omitted field is left untouched while an explicit ``null`` clears it.
+    """
+
+    platform: Platform | None = None
+    target_kind: TargetKind | None = None
+    action: str | None = Field(default=None, min_length=1, max_length=32)
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    min_quantity: int | None = Field(default=None, ge=1)
+    max_quantity: int | None = Field(default=None, ge=1)
+    price_per_1000_cents: int | None = Field(default=None, ge=0)
+    cost_per_1000_cents: int | None = Field(default=None, ge=0)
+    provider_code: str | None = Field(default=None, min_length=1, max_length=64)
+    enabled: bool | None = None
+    provider_service_id: str | None = Field(default=None, max_length=128)
+    fallback_provider_code: str | None = Field(default=None, max_length=64)
+    fallback_provider_service_id: str | None = Field(default=None, max_length=128)
+    category_id: int | None = None
+    tier: str | None = Field(default=None, max_length=32)
+    refill_days: int | None = Field(default=None, ge=0, le=3650)
+    start_time_text: str | None = Field(default=None, max_length=64)
+    avg_time_minutes: int | None = Field(default=None, ge=0)
+    drip_feed_allowed: bool | None = None
+    cancel_allowed: bool | None = None
+    tags: str | None = Field(default=None, max_length=500)
+    sort_order: int | None = None
+    public_id: int | None = Field(default=None, ge=1)
+
+
+class BulkServiceRequest(BaseModel):
+    """Body of ``POST /admin/services/bulk``. There is no bulk delete."""
+
+    codes: list[str] = Field(min_length=1, max_length=500)
+    action: Literal["enable", "disable", "set_markup"]
+    markup_bps: int | None = Field(default=None, ge=0, le=100_000)
+
+    @model_validator(mode="after")
+    def _markup_required(self) -> "BulkServiceRequest":
+        if self.action == "set_markup" and self.markup_bps is None:
+            raise ValueError("markup_bps is required when action is set_markup")
+        return self
+
+
+class CategoryCreateRequest(BaseModel):
+    """Body of ``POST /admin/categories``."""
+
+    platform: Platform
+    name: str = Field(min_length=1, max_length=100)
+    sort_order: int = 0
+    enabled: bool = True
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _clean_name(cls, value: Any) -> Any:
+        return _strip_text(value)
+
+
+class CategoryPatchRequest(BaseModel):
+    """Body of ``PATCH /admin/categories/{id}``."""
+
+    platform: Platform | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    sort_order: int | None = None
+    enabled: bool | None = None
+
+
+class PriceRuleCreateRequest(BaseModel):
+    """Body of ``POST /admin/price-rules``."""
+
+    service_code: str | None = Field(default=None, max_length=64)
+    role: Role | None = None
+    min_quantity: int = Field(default=0, ge=0)
+    discount_bps: int = Field(ge=0, le=9000)
+    enabled: bool = True
+
+
+class PriceRulePatchRequest(BaseModel):
+    """Body of ``PATCH /admin/price-rules/{id}`` (edit or enable/disable)."""
+
+    service_code: str | None = Field(default=None, max_length=64)
+    role: Role | None = None
+    min_quantity: int | None = Field(default=None, ge=0)
+    discount_bps: int | None = Field(default=None, ge=0, le=9000)
+    enabled: bool | None = None
+
+
+class OrderPartialRequest(BaseModel):
+    """Body of ``POST /admin/orders/{public_id}/partial``."""
+
+    delivered_quantity: int = Field(ge=0)
+
+
+# --------------------------------------------------------------------------- #
+# Support ticket request schemas (task 08)
+# --------------------------------------------------------------------------- #
+class TicketCreateRequest(BaseModel):
+    """Body of ``POST /me/tickets``.
+
+    There is no way for a customer to open an ``urgent`` ticket: ``urgent`` is
+    rejected here and reserved for staff triage.
+    """
+
+    subject: str = Field(min_length=3, max_length=120)
+    category: TicketCategory
+    body: str = Field(min_length=5, max_length=5000)
+    order_public_id: str | None = Field(default=None, max_length=64)
+    priority: TicketPriority | None = None
+
+    @field_validator("subject", "body", mode="before")
+    @classmethod
+    def _clean_text(cls, value: Any) -> Any:
+        return _strip_text(value)
+
+    @field_validator("order_public_id", mode="before")
+    @classmethod
+    def _clean_order(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+    @field_validator("priority")
+    @classmethod
+    def _no_urgent(cls, value: TicketPriority | None) -> TicketPriority | None:
+        if value is TicketPriority.URGENT:
+            raise ValueError("customers cannot set the urgent priority")
+        return value
+
+
+class TicketPatchRequest(BaseModel):
+    """Body of ``PATCH /admin/tickets/{public_id}``.
+
+    ``assigned_to`` is an admin ``public_id``; ``null`` or an empty string
+    unassigns the ticket.
+    """
+
+    status: TicketStatus | None = None
+    priority: TicketPriority | None = None
+    assigned_to: str | None = Field(default=None, max_length=64)
+
+
+class CannedResponseCreateRequest(BaseModel):
+    """Body of ``POST /admin/canned-responses``."""
+
+    title: str = Field(min_length=1, max_length=120)
+    body: str = Field(min_length=1, max_length=5000)
+    enabled: bool = True
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def _clean_title(cls, value: Any) -> Any:
+        return _strip_text(value)
+
+
+class CannedResponsePatchRequest(BaseModel):
+    """Body of ``PATCH /admin/canned-responses/{id}`` (no delete)."""
+
+    title: str | None = Field(default=None, min_length=1, max_length=120)
+    body: str | None = Field(default=None, min_length=1, max_length=5000)
+    enabled: bool | None = None

@@ -5,3 +5,4 @@ pydantic-settings>=2.2
 aiosqlite>=0.19
 httpx>=0.26
 python-dotenv>=1.0
+python-multipart>=0.0.9   # multipart/form-data uploads (ticket attachments)

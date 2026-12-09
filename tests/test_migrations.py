@@ -10,6 +10,8 @@ from app.models import Role, User, UserStatus, WalletKind, WalletTransaction
 from app.util import iso
 
 _LATEST_VERSION = _MIGRATIONS[-1][0]
+#: Every version that a fresh database must apply, in order.
+_ALL_VERSIONS = [version for version, _ in _MIGRATIONS]
 
 
 async def _table_columns(db: Database, table: str) -> set[str]:
@@ -48,7 +50,7 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(db.close)
         await db.migrate()
 
-        self.assertEqual(await _applied_versions(db), [1, 2, 3, 4, 5])
+        self.assertEqual(await _applied_versions(db), _ALL_VERSIONS)
         row = await db.fetchone("SELECT MAX(version) AS v FROM schema_version")
         self.assertEqual(row["v"], _LATEST_VERSION)
 
@@ -142,7 +144,7 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
 
         await db.migrate()
 
-        self.assertEqual(await _applied_versions(db), [1, 2, 3, 4, 5])
+        self.assertEqual(await _applied_versions(db), _ALL_VERSIONS)
 
         row = await db.fetchone("SELECT * FROM orders WHERE id = ?", (order_id,))
         self.assertIsNotNone(row)
@@ -163,7 +165,7 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
         )
 
         await db.migrate()
-        self.assertEqual(await _applied_versions(db), [1, 2, 3, 4, 5])
+        self.assertEqual(await _applied_versions(db), _ALL_VERSIONS)
 
     async def test_migrate_twice_is_a_noop(self) -> None:
         db = Database(":memory:")
@@ -172,7 +174,7 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
         await db.migrate()
         await db.migrate()
 
-        self.assertEqual(await _applied_versions(db), [1, 2, 3, 4, 5])
+        self.assertEqual(await _applied_versions(db), _ALL_VERSIONS)
         for version, _ in _MIGRATIONS:
             rows = await db.fetchall(
                 "SELECT version FROM schema_version WHERE version = ?", (version,)

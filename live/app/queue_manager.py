@@ -449,6 +449,60 @@ class QueueManager:
             )
             return status
 
+    async def requeue_failed(
+        self,
+        order_id: int,
+        *,
+        reason: str = "requeued by operator",
+        actor: Any = None,
+    ) -> bool:
+        """Put a ``failed``/``dead_letter`` order back on the queue.
+
+        No money moves: the original charge still stands because nothing was
+        refunded. An order that *was* refunded is refused, otherwise the
+        customer would receive a delivery they no longer paid for.
+        """
+        async with self.db.transaction() as conn:
+            async with conn.execute(
+                "SELECT status, refunded_cents FROM orders WHERE id = ?", (order_id,)
+            ) as cur:
+                row = await cur.fetchone()
+            if row is None:
+                return False
+            if row["status"] not in (
+                OrderStatus.FAILED.value,
+                OrderStatus.DEAD_LETTER.value,
+            ):
+                return False
+            if int(row["refunded_cents"]) > 0:
+                return False
+            now = iso()
+            cursor = await conn.execute(
+                """
+                UPDATE orders
+                   SET status = ?, attempts = 0, next_attempt_at = ?,
+                       locked_by = NULL, locked_at = NULL, lease_expires_at = NULL,
+                       last_error = NULL, updated_at = ?
+                 WHERE id = ? AND status IN (?, ?) AND refunded_cents = 0
+                """,
+                (
+                    OrderStatus.PENDING.value,
+                    now,
+                    now,
+                    order_id,
+                    OrderStatus.FAILED.value,
+                    OrderStatus.DEAD_LETTER.value,
+                ),
+            )
+            if (cursor.rowcount or 0) == 0:
+                return False
+            await self._event(conn, order_id, EventKind.RETRY_SCHEDULED, reason)
+            await self._audit_status(
+                conn, order_id, row["status"], OrderStatus.PENDING.value, actor
+            )
+        log.info("order %s requeued", order_id)
+        return True
+
     async def cancel(
         self, order_id: int, reason: str = "cancelled by operator", *, actor: Any = None
     ) -> bool:

@@ -280,6 +280,71 @@ CREATE INDEX IF NOT EXISTS ix_services_provider
     ON services(provider_code, provider_service_id);
 """
 
+# Version 6 adds the support desk: tickets, their threaded replies (public and
+# staff-internal), the attachments stored for a reply, and reusable canned
+# responses. New tables only: no existing table is touched.
+_DDL_V6 = """
+CREATE TABLE IF NOT EXISTS tickets (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    public_id         TEXT NOT NULL UNIQUE,
+    user_id           INTEGER NOT NULL REFERENCES users(id),
+    subject           TEXT NOT NULL,
+    category          TEXT NOT NULL
+                      CHECK (category IN ('order', 'payment', 'refill', 'api',
+                                          'account', 'other')),
+    priority          TEXT NOT NULL DEFAULT 'normal'
+                      CHECK (priority IN ('low', 'normal', 'high', 'urgent')),
+    status            TEXT NOT NULL DEFAULT 'open'
+                      CHECK (status IN ('open', 'pending_customer',
+                                        'pending_staff', 'resolved', 'closed')),
+    order_id          INTEGER NULL REFERENCES orders(id),
+    assigned_to       INTEGER NULL REFERENCES users(id),
+    created_at        TEXT NOT NULL,
+    updated_at        TEXT NOT NULL,
+    first_response_at TEXT,
+    resolved_at       TEXT
+);
+
+CREATE INDEX IF NOT EXISTS ix_tickets_user ON tickets(user_id, id);
+CREATE INDEX IF NOT EXISTS ix_tickets_status ON tickets(status, priority, id);
+CREATE INDEX IF NOT EXISTS ix_tickets_assigned ON tickets(assigned_to, id);
+CREATE INDEX IF NOT EXISTS ix_tickets_order ON tickets(order_id);
+
+CREATE TABLE IF NOT EXISTS ticket_replies (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_id     INTEGER NOT NULL REFERENCES tickets(id),
+    author_id     INTEGER NOT NULL REFERENCES users(id),
+    is_staff      INTEGER NOT NULL,
+    body          TEXT NOT NULL,
+    internal_note INTEGER NOT NULL DEFAULT 0,
+    created_at    TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS ix_ticket_replies_ticket ON ticket_replies(ticket_id, id);
+
+CREATE TABLE IF NOT EXISTS ticket_attachments (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    reply_id      INTEGER REFERENCES ticket_replies(id),
+    stored_name   TEXT NOT NULL,
+    original_name TEXT NOT NULL,
+    mime          TEXT NOT NULL,
+    size_bytes    INTEGER NOT NULL,
+    created_at    TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS ix_ticket_attachments_reply
+    ON ticket_attachments(reply_id);
+
+CREATE TABLE IF NOT EXISTS canned_responses (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    title      TEXT NOT NULL,
+    body       TEXT NOT NULL,
+    enabled    INTEGER NOT NULL DEFAULT 1,
+    created_by INTEGER NULL REFERENCES users(id),
+    created_at TEXT NOT NULL
+);
+"""
+
 # Ordered (version, DDL) pairs. Never edit an entry once it has shipped: append
 # a new version instead so deployed databases can catch up step by step.
 _MIGRATIONS: list[tuple[int, str]] = [
@@ -288,6 +353,7 @@ _MIGRATIONS: list[tuple[int, str]] = [
     (3, _DDL_V3),
     (4, _DDL_V4),
     (5, _DDL_V5),
+    (6, _DDL_V6),
 ]
 
 
