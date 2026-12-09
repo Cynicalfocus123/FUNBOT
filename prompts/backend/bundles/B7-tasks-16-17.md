@@ -1,3 +1,5 @@
+# OUTDATED - do not use. Use B7-tasks-18-16-17.md instead (adds task 18).
+
 ## HARD RULES (follow on every response)
 1. Do NOT delete, remove, rename or overwrite any existing file, function, class, table, column or test without telling me first and getting my OK. Database changes are ADD-only migrations.
 2. Work ONLY inside the project folder "smm panel" (E:\mstar companies\smm panel). Do not touch any other folder.
