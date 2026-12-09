@@ -13,6 +13,7 @@
 - Follow existing patterns: `Database.transaction()` for every write (BEGIN IMMEDIATE), settings in `app/config.py` (SMM_ env vars, also add them to `.env.example`), routes added to `create_app()` in `app/api.py` (use APIRouter modules), dataclasses/enums in `app/models.py`.
 - Money is ALWAYS integer cents (`*_cents` columns). Never store money as float.
 - Front-end files (index.html, service.html, auth.html, dashboard.html, app.js, data.js) are NOT part of this task unless the task says so.
+- Tests that check the list of applied migrations already use `_ALL_VERSIONS`; adding a new migration does not require editing them.
 
 ## When you finish, reply with exactly these 5 things
 1. A table with EVERY numbered requirement of this task → DONE / NOT DONE (+ reason if not done).
@@ -23,7 +24,7 @@
 
 ## THIS PROMPT HAS 2 TASKS: 16 17
 - Do them IN ORDER. Finish one task completely (code + tests passing) before starting the next.
-- Your DONE / NOT DONE table must list EVERY numbered requirement of EVERY task (e.g. "T03-1", "T03-2", ... "T04-1").
+- Your DONE / NOT DONE table must list EVERY numbered requirement of EVERY task (e.g. "T11-1", "T11-2", ... "T12-1").
 - Do not stop after the first task. Do not summarise or merge requirements.
 
 ---
