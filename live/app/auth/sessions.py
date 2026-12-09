@@ -9,7 +9,9 @@ from __future__ import annotations
 import hashlib
 import secrets
 from datetime import timedelta
+from typing import Any
 
+from ..audit import record as audit_record
 from ..config import Settings
 from ..db import Database
 from ..util import iso, parse_iso, utc_now
@@ -57,12 +59,36 @@ async def lookup_session(db: Database, token: str) -> int | None:
     return row["user_id"]
 
 
-async def delete_session(db: Database, token: str) -> None:
-    """Delete exactly one session (logout)."""
+async def delete_session(
+    db: Database,
+    token: str,
+    *,
+    actor: Any = None,
+    ip: str | None = None,
+) -> None:
+    """Delete exactly one session (logout).
+
+    When ``actor`` is given the deletion is audited inside the same
+    transaction, so ``user.logout`` cannot be recorded without the delete.
+    """
+    token_hash = hash_token(token)
     async with db.transaction() as conn:
-        await conn.execute(
-            "DELETE FROM sessions WHERE token_hash = ?", (hash_token(token),)
-        )
+        async with conn.execute(
+            "SELECT user_id FROM sessions WHERE token_hash = ?", (token_hash,)
+        ) as cur:
+            row = await cur.fetchone()
+        await conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+        if row is not None and actor is not None:
+            entity_id = getattr(actor, "public_id", str(row["user_id"]))
+            await audit_record(
+                conn,
+                actor=actor,
+                action="user.logout",
+                entity_type="user",
+                entity_id=entity_id,
+                after={"session_deleted": True},
+                ip=ip,
+            )
 
 
 async def delete_user_sessions(db: Database, user_id: int) -> int:

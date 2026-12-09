@@ -14,12 +14,15 @@ from typing import Any, AsyncIterator
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
 
-from .auth.deps import get_optional_user
+from .admin.routes import router as admin_router
+from .auth.deps import get_current_user, get_optional_user, require_admin_access
 from .auth.routes import router as auth_router
 from .auth.throttle import LoginThrottle
 from .config import Settings
 from .db import Database
+from .me import router as me_router
 from .models import (
+    Order,
     OrderCreate,
     OrderStatus,
     OrderView,
@@ -28,10 +31,13 @@ from .models import (
     Service,
     ServiceView,
     TargetKind,
+    User,
+    WalletKind,
 )
 from .providers.registry import AdapterRegistry
 from .queue_manager import QueueManager
 from .urlresolver import UnresolvableTarget, UrlResolver
+from .wallet import InsufficientFunds, apply as wallet_apply, order_charge_cents
 from .worker import WorkerPool
 
 log = logging.getLogger("panel.api")
@@ -75,6 +81,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     app.include_router(auth_router)
+    app.include_router(me_router)
+    app.include_router(admin_router)
 
     async def admin_guard(
         request: Request,
@@ -110,6 +118,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         payload: OrderCreate,
         request: Request,
         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+        user: User = Depends(get_current_user),
     ) -> Any:
         db: Database = request.app.state.db
         queue: QueueManager = request.app.state.queue
@@ -145,13 +154,54 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ),
             )
 
-        order, created = await queue.enqueue(
-            service=service,
-            target=target,
-            quantity=payload.quantity,
-            external_ref=payload.external_ref,
-            idempotency_key=idempotency_key or payload.external_ref,
-        )
+        key = idempotency_key or payload.external_ref
+        charge = order_charge_cents(service.price_per_1000_cents, payload.quantity)
+        try:
+            async with db.transaction() as conn:
+                existing = None
+                if key:
+                    async with conn.execute(
+                        "SELECT * FROM orders WHERE idempotency_key = ?", (key,)
+                    ) as cur:
+                        existing = await cur.fetchone()
+                if existing is not None:
+                    if existing["user_id"] != user.id:
+                        raise HTTPException(
+                            status_code=409,
+                            detail="idempotency key is already in use",
+                        )
+                    order = Order.from_row(existing)
+                    created = False
+                else:
+                    order, created = await queue.enqueue_charged(
+                        conn,
+                        user_id=user.id,
+                        charge_cents=charge,
+                        service=service,
+                        target=target,
+                        quantity=payload.quantity,
+                        external_ref=payload.external_ref,
+                        idempotency_key=key,
+                    )
+                    if charge > 0:
+                        # Same transaction: a failed charge rolls the insert back.
+                        await wallet_apply(
+                            conn,
+                            user.id,
+                            -charge,
+                            WalletKind.ORDER_CHARGE,
+                            order_id=order.id,
+                            note=f"order charge: {service.code}",
+                        )
+        except InsufficientFunds as exc:
+            raise HTTPException(
+                status_code=402,
+                detail=(
+                    f"insufficient balance: {exc.balance_cents} cents available, "
+                    f"order costs {charge} cents"
+                ),
+            ) from exc
+
         view = OrderView.from_order(order)
         return JSONResponse(
             status_code=status.HTTP_202_ACCEPTED if created else status.HTTP_200_OK,
@@ -159,7 +209,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     # -- reads -------------------------------------------------------------
-    @app.get("/orders", response_model=list[OrderView])
+    @app.get(
+        "/orders",
+        response_model=list[OrderView],
+        dependencies=[Depends(require_admin_access)],
+    )
     async def list_orders(
         request: Request,
         order_status: OrderStatus | None = Query(default=None, alias="status"),
@@ -172,7 +226,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         return [OrderView.from_order(order) for order in orders]
 
-    @app.get("/orders/{public_id}", response_model=OrderView)
+    @app.get(
+        "/orders/{public_id}",
+        response_model=OrderView,
+        dependencies=[Depends(require_admin_access)],
+    )
     async def get_order(public_id: str, request: Request) -> OrderView:
         order = await request.app.state.queue.get_by_public_id(public_id)
         if order is None:

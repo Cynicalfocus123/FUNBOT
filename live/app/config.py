@@ -62,4 +62,8 @@ class Settings(BaseSettings):
     #: Send the session cookie with the ``Secure`` flag (enable behind HTTPS).
     cookie_secure: bool = False
 
+    # Wallet ------------------------------------------------------------------
+    #: Smallest accepted customer deposit request, in integer cents.
+    min_deposit_cents: int = Field(default=100, ge=1)
+
     log_level: str = "INFO"

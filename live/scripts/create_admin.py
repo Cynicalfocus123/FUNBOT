@@ -15,6 +15,7 @@ import asyncio
 import getpass
 from typing import Sequence
 
+from app.audit import record as audit_record
 from app.auth.accounts import create_user
 from app.auth.passwords import hash_password
 from app.config import Settings
@@ -50,7 +51,7 @@ async def ensure_admin(
 
     async with db.transaction() as conn:
         async with conn.execute(
-            "SELECT id, public_id FROM users WHERE email = ?", (email,)
+            "SELECT id, public_id, role FROM users WHERE email = ?", (email,)
         ) as cur:
             existing = await cur.fetchone()
 
@@ -58,6 +59,15 @@ async def ensure_admin(
             await conn.execute(
                 "UPDATE users SET role = ?, updated_at = ? WHERE id = ?",
                 (Role.ADMIN.value, now, existing["id"]),
+            )
+            await audit_record(
+                conn,
+                actor=None,
+                action="user.role",
+                entity_type="user",
+                entity_id=existing["public_id"],
+                before={"role": existing["role"]},
+                after={"role": Role.ADMIN.value},
             )
             return existing["public_id"], "promoted"
 

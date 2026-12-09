@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.api import create_app
 from app.config import Settings
+from tests.support import signup_admin
 
 
 class ApiFlowTests(unittest.TestCase):
@@ -27,6 +28,8 @@ class ApiFlowTests(unittest.TestCase):
         self.app = create_app(self.settings)
         self.client = TestClient(self.app)
         self.client.__enter__()
+        # Orders require a logged-in, funded user; GET /orders needs admin.
+        signup_admin(self.client, self.settings.database_path)
 
     def tearDown(self) -> None:
         self.client.__exit__(None, None, None)
@@ -147,6 +150,7 @@ class ApiFlowTests(unittest.TestCase):
         )
         app = create_app(settings)
         with TestClient(app) as client:
+            signup_admin(client, settings.database_path)
             created = client.post(
                 "/orders",
                 json={

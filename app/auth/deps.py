@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Awaitable, Callable
 
-from fastapi import HTTPException, Request, status
+from fastapi import Header, HTTPException, Request, status
 
 from ..models import Role, User, UserStatus
 from .sessions import SESSION_COOKIE, lookup_session
@@ -84,6 +84,32 @@ def require_role(*roles: Role) -> Callable[[Request], Awaitable[User]]:
 async def require_admin(request: Request) -> User:
     """Require an authenticated administrator."""
     user = await get_current_user(request)
+    if user.role is not Role.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="admin role required"
+        )
+    return user
+
+
+async def require_admin_access(
+    request: Request,
+    x_admin_key: str | None = Header(default=None),
+) -> User | None:
+    """Strict admin gate: matching ``X-Admin-Key`` or an admin session.
+
+    Used by ``/admin/*`` and by the cross-customer order listings. Unlike the
+    legacy operator guard this never opens up when ``SMM_ADMIN_API_KEY`` is
+    unset. Returns ``None`` when the legacy key authenticated the request.
+    """
+    settings = request.app.state.settings
+    if settings.admin_api_key and x_admin_key == settings.admin_api_key:
+        return None
+    user = await get_optional_user(request)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="admin authentication required",
+        )
     if user.role is not Role.ADMIN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="admin role required"

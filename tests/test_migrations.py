@@ -48,7 +48,7 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(db.close)
         await db.migrate()
 
-        self.assertEqual(await _applied_versions(db), [1, 2])
+        self.assertEqual(await _applied_versions(db), [1, 2, 3])
         row = await db.fetchone("SELECT MAX(version) AS v FROM schema_version")
         self.assertEqual(row["v"], _LATEST_VERSION)
 
@@ -56,7 +56,8 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
             r["name"]
             for r in await db.fetchall("SELECT name FROM sqlite_master WHERE type = 'table'")
         }
-        for table in ("users", "sessions", "wallet_transactions", "deposit_requests"):
+        for table in ("users", "sessions", "wallet_transactions", "deposit_requests",
+                      "audit_log"):
             self.assertIn(table, tables)
 
         self.assertEqual(
@@ -85,6 +86,13 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
                 "created_at", "decided_at", "decided_by", "note",
             },
         )
+        self.assertEqual(
+            await _table_columns(db, "audit_log"),
+            {
+                "id", "at", "actor_user_id", "actor_label", "action", "entity_type",
+                "entity_id", "before_json", "after_json", "ip",
+            },
+        )
 
         order_columns = await _table_columns(db, "orders")
         for column in ("user_id", "charge_cents", "refunded_cents", "delivered_quantity"):
@@ -95,6 +103,11 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             await _index_columns(db, "ix_wallet_transactions_user"), ["user_id", "id"]
         )
+        self.assertEqual(
+            await _index_columns(db, "ix_audit_log_entity"),
+            ["entity_type", "entity_id"],
+        )
+        self.assertEqual(await _index_columns(db, "ix_audit_log_at"), ["at"])
 
     async def test_version1_database_with_order_upgrades(self) -> None:
         db = Database(":memory:")
@@ -129,7 +142,7 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
 
         await db.migrate()
 
-        self.assertEqual(await _applied_versions(db), [1, 2])
+        self.assertEqual(await _applied_versions(db), [1, 2, 3])
 
         row = await db.fetchone("SELECT * FROM orders WHERE id = ?", (order_id,))
         self.assertIsNotNone(row)
@@ -150,7 +163,7 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
         )
 
         await db.migrate()
-        self.assertEqual(await _applied_versions(db), [1, 2])
+        self.assertEqual(await _applied_versions(db), [1, 2, 3])
 
     async def test_migrate_twice_is_a_noop(self) -> None:
         db = Database(":memory:")
@@ -159,7 +172,7 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
         await db.migrate()
         await db.migrate()
 
-        self.assertEqual(await _applied_versions(db), [1, 2])
+        self.assertEqual(await _applied_versions(db), [1, 2, 3])
         for version, _ in _MIGRATIONS:
             rows = await db.fetchall(
                 "SELECT version FROM schema_version WHERE version = ?", (version,)

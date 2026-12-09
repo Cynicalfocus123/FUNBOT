@@ -54,6 +54,7 @@ class EventKind(str, Enum):
     RETRY_SCHEDULED = "retry_scheduled"
     PROVIDER_ACCEPTED = "provider_accepted"
     COMPLETED = "completed"
+    PARTIAL = "partial"            # delivered part of the order, refunded the rest
     FAILED = "failed"
     CANCELLED = "cancelled"
     LEASE_EXPIRED = "lease_expired"
@@ -157,6 +158,10 @@ class Order:
     target_id: str
     target_kind: TargetKind
     quantity: int
+    user_id: int | None
+    charge_cents: int
+    refunded_cents: int
+    delivered_quantity: int | None
     status: OrderStatus
     priority: int
     attempts: int
@@ -183,6 +188,10 @@ class Order:
             target_id=row["target_id"],
             target_kind=TargetKind(row["target_kind"]),
             quantity=row["quantity"],
+            user_id=row["user_id"],
+            charge_cents=row["charge_cents"],
+            refunded_cents=row["refunded_cents"],
+            delivered_quantity=row["delivered_quantity"],
             status=OrderStatus(row["status"]),
             priority=row["priority"],
             attempts=row["attempts"],
@@ -302,6 +311,9 @@ class OrderView(BaseModel):
     target_id: str
     target_kind: str
     quantity: int
+    charge_cents: int
+    refunded_cents: int
+    delivered_quantity: int | None
     status: str
     attempts: int
     provider_ref: str | None
@@ -321,6 +333,9 @@ class OrderView(BaseModel):
             target_id=order.target_id,
             target_kind=order.target_kind.value,
             quantity=order.quantity,
+            charge_cents=order.charge_cents,
+            refunded_cents=order.refunded_cents,
+            delivered_quantity=order.delivered_quantity,
             status=order.status.value,
             attempts=order.attempts,
             provider_ref=order.provider_ref,
@@ -445,3 +460,85 @@ class AuthResponse(BaseModel):
 
     user: UserView
     token: str
+
+
+# --------------------------------------------------------------------------- #
+# Customer (/me) schemas
+# --------------------------------------------------------------------------- #
+
+
+class WalletTransactionView(BaseModel):
+    """One wallet journal row as shown to its owner."""
+
+    id: int
+    kind: str
+    amount_cents: int
+    balance_after_cents: int
+    order_id: int | None
+    note: str | None
+    created_at: str
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any]) -> "WalletTransactionView":
+        return cls(
+            id=row["id"],
+            kind=row["kind"],
+            amount_cents=row["amount_cents"],
+            balance_after_cents=row["balance_after_cents"],
+            order_id=row["order_id"],
+            note=row["note"],
+            created_at=row["created_at"],
+        )
+
+
+class WalletPage(BaseModel):
+    """``GET /me/wallet``: current balance plus the most recent journal rows."""
+
+    balance_cents: int
+    transactions: list[WalletTransactionView]
+
+
+class DepositCreate(BaseModel):
+    """Body of ``POST /me/deposits``."""
+
+    amount_cents: int = Field(ge=1)
+    method: str = Field(min_length=1, max_length=64)
+    reference: str | None = Field(default=None, max_length=128)
+
+    @field_validator("method", mode="before")
+    @classmethod
+    def _strip_method(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+
+class DepositView(BaseModel):
+    """A deposit request as shown to its owner (no balance impact until approved)."""
+
+    id: int
+    amount_cents: int
+    method: str
+    reference: str | None
+    status: str
+    created_at: str
+    decided_at: str | None
+    note: str | None
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any]) -> "DepositView":
+        return cls(
+            id=row["id"],
+            amount_cents=row["amount_cents"],
+            method=row["method"],
+            reference=row["reference"],
+            status=row["status"],
+            created_at=row["created_at"],
+            decided_at=row["decided_at"],
+            note=row["note"],
+        )
+
+
+class OrdersPage(BaseModel):
+    """``GET /me/orders``: one page of orders plus per-tab counts."""
+
+    orders: list[OrderView]
+    counts: dict[str, int]

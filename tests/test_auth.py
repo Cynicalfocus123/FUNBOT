@@ -17,6 +17,9 @@ from app.auth.passwords import hash_password, verify_password
 from app.auth.throttle import LoginThrottle
 from app.config import Settings
 from app.db import Database
+from tests.support import fund as fund_user
+from tests.support import promote as promote_user
+from tests.support import signup as api_signup
 
 PASSWORD = "correct horse battery staple"
 _ORDER_BODY = {
@@ -331,6 +334,9 @@ class AdminGuardTests(unittest.TestCase):
             )
             app = create_app(settings)
             with TestClient(app) as client:
+                # Orders now require a logged-in, funded customer.
+                api_signup(client, username="buyer")
+                fund_user(db_path, "buyer", 10_000)
                 first = client.post("/orders", json=_ORDER_BODY).json()
                 # No credentials at all -> rejected.
                 self.assertEqual(
@@ -355,30 +361,17 @@ class AdminGuardTests(unittest.TestCase):
                 )
 
                 # A plain customer session is not enough.
-                bob = client.post(
-                    "/auth/signup",
-                    json=signup_payload(username="bob", email="bob@example.com"),
-                )
-                self.assertEqual(bob.status_code, 201, bob.text)
+                api_signup(client, username="bob")
+                fund_user(db_path, "bob", 10_000)
                 second = client.post("/orders", json=_ORDER_BODY).json()
                 self.assertEqual(
                     client.post(f"/orders/{second['id']}/cancel").status_code, 401
                 )
 
                 # An admin session is accepted, with no header at all.
-                root = client.post(
-                    "/auth/signup",
-                    json=signup_payload(username="root", email="root@example.com"),
-                )
-                self.assertEqual(root.status_code, 201, root.text)
-                connection = sqlite3.connect(str(db_path))
-                try:
-                    connection.execute(
-                        "UPDATE users SET role = 'admin' WHERE username = ?", ("root",)
-                    )
-                    connection.commit()
-                finally:
-                    connection.close()
+                api_signup(client, username="root")
+                promote_user(db_path, "root")
+                fund_user(db_path, "root", 10_000)
 
                 third = client.post("/orders", json=_ORDER_BODY).json()
                 by_session = client.post(f"/orders/{third['id']}/cancel")

@@ -181,11 +181,31 @@ ALTER TABLE orders ADD COLUMN delivered_quantity INTEGER NULL;
 CREATE INDEX IF NOT EXISTS ix_orders_user ON orders(user_id, created_at);
 """
 
+# Version 3 adds the append-only audit trail. ``before_json``/``after_json``
+# hold redacted snapshots so who-changed-what can be reconstructed later.
+_DDL_V3 = """
+CREATE TABLE IF NOT EXISTS audit_log (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    at            TEXT NOT NULL,
+    actor_user_id INTEGER NULL REFERENCES users(id),
+    actor_label   TEXT NOT NULL,
+    action        TEXT NOT NULL,
+    entity_type   TEXT NOT NULL,
+    entity_id     TEXT NOT NULL,
+    before_json   TEXT,
+    after_json    TEXT,
+    ip            TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_audit_log_entity ON audit_log(entity_type, entity_id);
+CREATE INDEX IF NOT EXISTS ix_audit_log_at ON audit_log(at DESC);
+"""
+
 # Ordered (version, DDL) pairs. Never edit an entry once it has shipped: append
 # a new version instead so deployed databases can catch up step by step.
 _MIGRATIONS: list[tuple[int, str]] = [
     (1, _DDL),
     (2, _DDL_V2),
+    (3, _DDL_V3),
 ]
 
 
@@ -392,5 +412,17 @@ class Database:
         async with self.transaction() as conn:
             cur = await conn.execute(
                 "DELETE FROM execution_log WHERE at < ?", (cutoff,)
+            )
+            return cur.rowcount or 0
+
+    async def prune_audit(self, older_than_days: int = 90) -> int:
+        """Delete audit rows older than N days; returns rows removed.
+
+        Not scheduled automatically: task 13 wires this into the job runner.
+        """
+        cutoff = iso(utc_now() - timedelta(days=older_than_days))
+        async with self.transaction() as conn:
+            cur = await conn.execute(
+                "DELETE FROM audit_log WHERE at < ?", (cutoff,)
             )
             return cur.rowcount or 0

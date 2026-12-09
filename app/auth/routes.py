@@ -9,12 +9,13 @@ import sqlite3
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
+from ..audit import record as audit_record
 from ..config import Settings
 from ..db import Database
 from ..models import AuthResponse, LoginRequest, SignupRequest, User, UserView
 from ..util import iso
 from .accounts import create_user
-from .deps import extract_token, get_current_user
+from .deps import extract_token, get_current_user, get_optional_user
 from .passwords import hash_password, verify_password
 from .sessions import SESSION_COOKIE, create_session, delete_session
 from .throttle import LoginThrottle
@@ -93,6 +94,20 @@ async def signup(
                 "SELECT * FROM users WHERE id = ?", (user_id,)
             ) as cur:
                 row = await cur.fetchone()
+            user = User.from_row(row)
+            await audit_record(
+                conn,
+                actor=user,
+                action="user.signup",
+                entity_type="user",
+                entity_id=user.public_id,
+                after={
+                    "username": user.username,
+                    "email": user.email,
+                    "role": user.role.value,
+                },
+                ip=_client_ip(request),
+            )
     except sqlite3.IntegrityError as exc:
         # Safety net for a concurrent signup that wins the unique constraint.
         raise HTTPException(
@@ -100,7 +115,6 @@ async def signup(
             detail="username or email is already taken",
         ) from exc
 
-    user = User.from_row(row)
     token = await create_session(
         db,
         user.id,
@@ -145,10 +159,21 @@ async def login(
 
     throttle.reset(throttle_key)
     now = iso()
+    user_before = User.from_row(row)
     async with db.transaction() as conn:
         await conn.execute(
             "UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?",
             (now, now, row["id"]),
+        )
+        await audit_record(
+            conn,
+            actor=user_before,
+            action="user.login",
+            entity_type="user",
+            entity_id=user_before.public_id,
+            before={"last_login_at": user_before.last_login_at},
+            after={"last_login_at": now},
+            ip=_client_ip(request),
         )
     refreshed = await db.fetchone("SELECT * FROM users WHERE id = ?", (row["id"],))
     user = User.from_row(refreshed)
@@ -171,8 +196,11 @@ async def logout(request: Request, response: Response) -> dict[str, str]:
     settings: Settings = request.app.state.settings
 
     token = extract_token(request)
+    user = await get_optional_user(request)
     if token is not None:
-        await delete_session(db, token)
+        await delete_session(
+            db, token, actor=user, ip=_client_ip(request)
+        )
     response.delete_cookie(
         key=SESSION_COOKIE,
         path="/",
