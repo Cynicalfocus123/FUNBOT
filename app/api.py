@@ -35,9 +35,10 @@ from .models import (
     WalletKind,
 )
 from .providers.registry import AdapterRegistry
+from .pricing import quote
 from .queue_manager import QueueManager
 from .urlresolver import UnresolvableTarget, UrlResolver
-from .wallet import InsufficientFunds, apply as wallet_apply, order_charge_cents
+from .wallet import InsufficientFunds, apply as wallet_apply
 from .worker import WorkerPool
 
 log = logging.getLogger("panel.api")
@@ -52,7 +53,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         db = Database(settings.database_path)
         await db.migrate()
-        registry = AdapterRegistry.from_settings(settings)
+        provider_rows = await db.fetchall("SELECT * FROM providers WHERE enabled = 1")
+        registry = AdapterRegistry.from_settings(settings, provider_rows)
         queue = QueueManager(db, settings)
         resolver = UrlResolver(settings)
         worker = WorkerPool(db, queue, registry, settings)
@@ -107,10 +109,106 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"status": "ok", "providers": checks}
 
     # -- catalog -----------------------------------------------------------
-    @app.get("/services", response_model=list[ServiceView])
-    async def list_services(request: Request) -> list[ServiceView]:
-        rows = await request.app.state.db.list_services()
-        return [ServiceView.from_service(Service.from_row(row)) for row in rows]
+    def _service_payload(
+        service: Service,
+        category_name: str | None,
+        price_per_1000_cents: int,
+        *,
+        include_cost: bool,
+    ) -> dict[str, Any]:
+        data: dict[str, Any] = {
+            "public_id": service.public_id,
+            "code": service.code,
+            "name": service.name,
+            "description": service.description,
+            "platform": service.platform.value,
+            "target_kind": service.target_kind.value,
+            "category_name": category_name,
+            "tier": service.tier,
+            "price_per_1000_cents": price_per_1000_cents,
+            "min_quantity": service.min_quantity,
+            "max_quantity": service.max_quantity,
+            "start_time_text": service.start_time_text,
+            "avg_time_minutes": service.avg_time_minutes,
+            "refill_days": service.refill_days,
+            "drip_feed_allowed": service.drip_feed_allowed,
+            "cancel_allowed": service.cancel_allowed,
+            "tags": service.tags,
+            "sort_order": service.sort_order,
+        }
+        if include_cost:
+            data["cost_per_1000_cents"] = service.cost_per_1000_cents
+        return data
+
+    @app.get("/services")
+    async def list_services(
+        request: Request,
+        platform: str | None = None,
+        category_id: int | None = None,
+        search: str | None = None,
+        tag: str | None = None,
+        user: User | None = Depends(get_optional_user),
+    ) -> list[dict[str, Any]]:
+        db: Database = request.app.state.db
+        rows = await db.list_catalog(
+            platform=platform,
+            category_id=category_id,
+            search=search,
+            tag=tag,
+        )
+        rules = await db.list_price_rules()
+        role = user.role if user is not None else Role.CUSTOMER
+        is_admin = user is not None and user.role is Role.ADMIN
+        payloads: list[dict[str, Any]] = []
+        for row in rows:
+            service = Service.from_row(row)
+            price = quote(service, 1, role, rules=rules).unit_price_per_1000_cents
+            payloads.append(
+                _service_payload(
+                    service,
+                    row["category_name"],
+                    price,
+                    include_cost=is_admin,
+                )
+            )
+        return payloads
+
+    @app.get("/services/{code}/quote")
+    async def quote_service(
+        code: str,
+        request: Request,
+        quantity: int = Query(default=1, ge=1),
+        user: User | None = Depends(get_optional_user),
+    ) -> dict[str, Any]:
+        db: Database = request.app.state.db
+        row = await db.get_service(code)
+        if row is None:
+            raise HTTPException(status_code=404, detail="unknown service_code")
+        service = Service.from_row(row)
+        if not service.enabled:
+            raise HTTPException(status_code=409, detail="service is disabled")
+        if not service.min_quantity <= quantity <= service.max_quantity:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"quantity must be between {service.min_quantity} "
+                    f"and {service.max_quantity} for {service.code}"
+                ),
+            )
+        rules = await db.list_price_rules()
+        role = user.role if user is not None else Role.CUSTOMER
+        pricing = quote(service, quantity, role, rules=rules)
+        payload: dict[str, Any] = {
+            "service_code": service.code,
+            "quantity": quantity,
+            "unit_price_per_1000_cents": pricing.unit_price_per_1000_cents,
+            "discount_bps": pricing.discount_bps,
+            "charge_cents": pricing.charge_cents,
+        }
+        if user is not None and user.role is Role.ADMIN:
+            payload["cost_cents"] = pricing.cost_cents
+            payload["profit_cents"] = pricing.profit_cents
+        return payload
 
     # -- intake ------------------------------------------------------------
     @app.post("/orders", response_model=OrderView, status_code=status.HTTP_202_ACCEPTED)
@@ -154,8 +252,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ),
             )
 
+        drip = payload.drip_feed
+        if drip is not None:
+            if not service.drip_feed_allowed:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"drip feed is not available for {service.code}",
+                )
+            if payload.quantity < service.min_quantity * drip.runs:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"drip feed needs at least {service.min_quantity} units per run "
+                        f"({service.min_quantity * drip.runs} total for {drip.runs} runs)"
+                    ),
+                )
+
+        rules = await db.list_price_rules()
+        pricing = quote(service, payload.quantity, user.role, rules=rules)
         key = idempotency_key or payload.external_ref
-        charge = order_charge_cents(service.price_per_1000_cents, payload.quantity)
+        charge = pricing.charge_cents
         try:
             async with db.transaction() as conn:
                 existing = None
@@ -177,11 +293,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         conn,
                         user_id=user.id,
                         charge_cents=charge,
+                        cost_cents=pricing.cost_cents,
                         service=service,
                         target=target,
                         quantity=payload.quantity,
                         external_ref=payload.external_ref,
                         idempotency_key=key,
+                        drip_runs=drip.runs if drip is not None else None,
+                        drip_interval_minutes=(
+                            drip.interval_minutes if drip is not None else None
+                        ),
                     )
                     if charge > 0:
                         # Same transaction: a failed charge rolls the insert back.

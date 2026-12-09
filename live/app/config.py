@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     # Provider credentials ----------------------------------------------------
     provider_api_key: str | None = None
     provider_base_url: str | None = None
+    #: Warn when a provider's balance drops below this (integer cents).
+    provider_low_balance_cents: int = Field(default=2000, ge=0)
 
     #: When set, operator endpoints require ``X-Admin-Key``.
     admin_api_key: str | None = None

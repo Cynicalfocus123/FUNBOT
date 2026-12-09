@@ -6,6 +6,9 @@ rows; another customer's order is reported as 404, never 403.
 
 from __future__ import annotations
 
+import sqlite3
+from datetime import timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from .auth.deps import get_current_user
@@ -16,12 +19,13 @@ from .models import (
     OrderStatus,
     OrderView,
     OrdersPage,
+    RefillView,
     User,
     WalletPage,
     WalletTransactionView,
 )
 from .queue_manager import QueueManager
-from .util import iso
+from .util import iso, parse_iso, utc_now
 
 router = APIRouter(prefix="/me", tags=["me"])
 
@@ -86,6 +90,64 @@ async def cancel_my_order(
     refreshed = await queue.get_user_order(user.id, public_id)
     assert refreshed is not None
     return OrderView.from_order(refreshed)
+
+
+@router.post(
+    "/orders/{public_id}/refill",
+    response_model=RefillView,
+    status_code=status.HTTP_201_CREATED,
+)
+async def request_refill(
+    public_id: str, request: Request, user: User = Depends(get_current_user)
+) -> RefillView:
+    """Ask for a refill of a completed/partial order, if the service allows it."""
+    db: Database = request.app.state.db
+    queue: QueueManager = request.app.state.queue
+
+    order = await queue.get_user_order(user.id, public_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="order not found")
+    if order.status not in (OrderStatus.COMPLETED, OrderStatus.PARTIAL):
+        raise HTTPException(
+            status_code=409,
+            detail=f"order in status {order.status.value} is not eligible for a refill",
+        )
+    if order.completed_at is None:
+        raise HTTPException(status_code=409, detail="order has not completed yet")
+
+    service_row = await db.get_service(order.service_code)
+    if service_row is None:
+        raise HTTPException(status_code=409, detail="service is no longer available")
+    refill_days = int(service_row["refill_days"] or 0)
+    if refill_days <= 0:
+        raise HTTPException(
+            status_code=409, detail="this service does not include a refill guarantee"
+        )
+    if utc_now() - parse_iso(order.completed_at) > timedelta(days=refill_days):
+        raise HTTPException(
+            status_code=409,
+            detail=f"the {refill_days}-day refill window has passed",
+        )
+
+    try:
+        async with db.transaction() as conn:
+            cursor = await conn.execute(
+                "INSERT INTO refill_requests (order_id, user_id, status, created_at)"
+                " VALUES (?, ?, ?, ?)",
+                (order.id, user.id, "pending", iso()),
+            )
+            refill_id = cursor.lastrowid
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="a refill request is already pending for this order",
+        ) from exc
+
+    row = await db.fetchone(
+        "SELECT * FROM refill_requests WHERE id = ?", (refill_id,)
+    )
+    assert row is not None
+    return RefillView.from_row(row, order.public_id)
 
 
 @router.get("/wallet", response_model=WalletPage)

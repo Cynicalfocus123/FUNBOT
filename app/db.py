@@ -200,12 +200,94 @@ CREATE INDEX IF NOT EXISTS ix_audit_log_entity ON audit_log(entity_type, entity_
 CREATE INDEX IF NOT EXISTS ix_audit_log_at ON audit_log(at DESC);
 """
 
+# Version 4 adds the customer-facing catalog (categories, tiers, refill/drip
+# metadata), the role/bulk pricing rules, order cost + drip fields, and refill
+# requests. ``services`` gains columns only; uniqueness for the customer-facing
+# number is enforced with an index because SQLite cannot ADD a UNIQUE column.
+_DDL_V4 = """
+CREATE TABLE IF NOT EXISTS categories (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    platform   TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    enabled    INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    UNIQUE (platform, name)
+);
+
+CREATE TABLE IF NOT EXISTS price_rules (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    service_code TEXT NULL,
+    role         TEXT NULL,
+    min_quantity INTEGER NOT NULL DEFAULT 0,
+    discount_bps INTEGER NOT NULL CHECK (discount_bps BETWEEN 0 AND 9000),
+    enabled      INTEGER NOT NULL DEFAULT 1,
+    created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS refill_requests (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id   INTEGER NOT NULL REFERENCES orders(id),
+    user_id    INTEGER NOT NULL REFERENCES users(id),
+    status     TEXT NOT NULL DEFAULT 'pending'
+               CHECK (status IN ('pending', 'done', 'rejected')),
+    created_at TEXT NOT NULL,
+    decided_at TEXT,
+    note       TEXT
+);
+
+ALTER TABLE services ADD COLUMN public_id INTEGER;
+ALTER TABLE services ADD COLUMN category_id INTEGER REFERENCES categories(id);
+ALTER TABLE services ADD COLUMN tier TEXT;
+ALTER TABLE services ADD COLUMN cost_per_1000_cents INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE services ADD COLUMN refill_days INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE services ADD COLUMN start_time_text TEXT;
+ALTER TABLE services ADD COLUMN avg_time_minutes INTEGER;
+ALTER TABLE services ADD COLUMN drip_feed_allowed INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE services ADD COLUMN cancel_allowed INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE services ADD COLUMN tags TEXT;
+ALTER TABLE services ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
+
+UPDATE services SET public_id = 1000 + rowid WHERE public_id IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_services_public_id ON services(public_id);
+
+ALTER TABLE orders ADD COLUMN cost_cents INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN drip_runs INTEGER;
+ALTER TABLE orders ADD COLUMN drip_interval_minutes INTEGER;
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_refill_requests_pending
+    ON refill_requests(order_id) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS ix_refill_requests_user
+    ON refill_requests(user_id, id);
+"""
+
+# Version 5 connects provider accounts: the API key is referenced by env-var
+# NAME only (never stored here), and services map to one upstream service id
+# with an optional fallback provider.
+_DDL_V5 = """
+ALTER TABLE providers ADD COLUMN api_key_env TEXT;
+ALTER TABLE providers ADD COLUMN markup_bps INTEGER NOT NULL DEFAULT 3000;
+ALTER TABLE providers ADD COLUMN balance_cents INTEGER;
+ALTER TABLE providers ADD COLUMN balance_checked_at TEXT;
+ALTER TABLE providers ADD COLUMN last_sync_at TEXT;
+ALTER TABLE providers ADD COLUMN last_error TEXT;
+
+ALTER TABLE services ADD COLUMN provider_service_id TEXT;
+ALTER TABLE services ADD COLUMN fallback_provider_code TEXT;
+ALTER TABLE services ADD COLUMN fallback_provider_service_id TEXT;
+
+CREATE INDEX IF NOT EXISTS ix_services_provider
+    ON services(provider_code, provider_service_id);
+"""
+
 # Ordered (version, DDL) pairs. Never edit an entry once it has shipped: append
 # a new version instead so deployed databases can catch up step by step.
 _MIGRATIONS: list[tuple[int, str]] = [
     (1, _DDL),
     (2, _DDL_V2),
     (3, _DDL_V3),
+    (4, _DDL_V4),
+    (5, _DDL_V5),
 ]
 
 
@@ -362,6 +444,25 @@ class Database:
                     (code, platform, target_kind, action, name, description,
                      min_q, max_q, cents, provider, now),
                 )
+            # Fresh installs seed after migration v4 ran, so give the seeded
+            # rows their customer-facing number here as well (without risking a
+            # collision with numbers already handed out by a provider sync).
+            async with conn.execute(
+                "SELECT rowid AS rid FROM services WHERE public_id IS NULL ORDER BY rowid"
+            ) as cur:
+                unnumbered = await cur.fetchall()
+            if unnumbered:
+                async with conn.execute(
+                    "SELECT COALESCE(MAX(public_id), 1000) AS current FROM services"
+                ) as cur:
+                    current = await cur.fetchone()
+                next_number = int(current["current"] or 1000) + 1
+                for row in unnumbered:
+                    await conn.execute(
+                        "UPDATE services SET public_id = ? WHERE rowid = ?",
+                        (next_number, row["rid"]),
+                    )
+                    next_number += 1
 
     # -- catalog helpers ---------------------------------------------------
     async def get_service(self, code: str) -> aiosqlite.Row | None:
@@ -373,6 +474,53 @@ class Database:
             sql += " WHERE enabled = 1"
         sql += " ORDER BY platform, target_kind, code"
         return await self.fetchall(sql)
+
+    async def list_catalog(
+        self,
+        *,
+        platform: str | None = None,
+        category_id: int | None = None,
+        search: str | None = None,
+        tag: str | None = None,
+    ) -> list[aiosqlite.Row]:
+        """Enabled services plus their category name, filtered for the storefront."""
+        clauses = ["s.enabled = 1"]
+        params: list[Any] = []
+        if platform:
+            clauses.append("s.platform = ?")
+            params.append(platform)
+        if category_id is not None:
+            clauses.append("s.category_id = ?")
+            params.append(category_id)
+        term = (search or "").strip()
+        if term:
+            like = f"%{term}%"
+            clauses.append("(s.name LIKE ? OR CAST(s.public_id AS TEXT) LIKE ?)")
+            params.extend([like, like])
+        tag_term = (tag or "").strip()
+        if tag_term:
+            clauses.append("s.tags LIKE ?")
+            params.append(f"%{tag_term}%")
+        return await self.fetchall(
+            "SELECT s.*, c.name AS category_name FROM services s"
+            " LEFT JOIN categories c ON c.id = s.category_id"
+            f" WHERE {' AND '.join(clauses)}"
+            " ORDER BY s.sort_order, s.platform, s.code",
+            params,
+        )
+
+    async def list_price_rules(self, enabled_only: bool = True) -> list[aiosqlite.Row]:
+        sql = "SELECT * FROM price_rules"
+        if enabled_only:
+            sql += " WHERE enabled = 1"
+        sql += " ORDER BY id"
+        return await self.fetchall(sql)
+
+    async def get_provider(self, code: str) -> aiosqlite.Row | None:
+        return await self.fetchone("SELECT * FROM providers WHERE code = ?", (code,))
+
+    async def list_providers(self) -> list[aiosqlite.Row]:
+        return await self.fetchall("SELECT * FROM providers ORDER BY code")
 
     async def upsert_service(
         self,

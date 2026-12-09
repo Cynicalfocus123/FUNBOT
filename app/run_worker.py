@@ -25,7 +25,8 @@ async def run() -> None:
     )
     db = Database(settings.database_path)
     await db.migrate()
-    registry = AdapterRegistry.from_settings(settings)
+    provider_rows = await db.fetchall("SELECT * FROM providers WHERE enabled = 1")
+    registry = AdapterRegistry.from_settings(settings, provider_rows)
     queue = QueueManager(db, settings)
     pool = WorkerPool(db, queue, registry, settings)
 

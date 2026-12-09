@@ -777,3 +777,8 @@ def _is_public_host(host: str) -> bool:
         if not ip.is_global:
             return False
     return True
+
+
+def is_public_host(host: str) -> bool:
+    """Public form of the SSRF guard, reused by provider HTTP clients."""
+    return _is_public_host(host)

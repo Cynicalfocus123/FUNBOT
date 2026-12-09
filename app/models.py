@@ -124,6 +124,20 @@ class Service:
     price_per_1000_cents: int
     provider_code: str
     enabled: bool = True
+    public_id: int | None = None
+    category_id: int | None = None
+    tier: str | None = None
+    cost_per_1000_cents: int = 0
+    refill_days: int = 0
+    start_time_text: str | None = None
+    avg_time_minutes: int | None = None
+    drip_feed_allowed: bool = False
+    cancel_allowed: bool = True
+    tags: str | None = None
+    sort_order: int = 0
+    provider_service_id: str | None = None
+    fallback_provider_code: str | None = None
+    fallback_provider_service_id: str | None = None
 
     @classmethod
     def from_row(cls, row: Mapping[str, Any]) -> "Service":
@@ -138,6 +152,20 @@ class Service:
             price_per_1000_cents=row["price_per_1000_cents"],
             provider_code=row["provider_code"],
             enabled=bool(row["enabled"]),
+            public_id=row["public_id"],
+            category_id=row["category_id"],
+            tier=row["tier"],
+            cost_per_1000_cents=row["cost_per_1000_cents"],
+            refill_days=row["refill_days"],
+            start_time_text=row["start_time_text"],
+            avg_time_minutes=row["avg_time_minutes"],
+            drip_feed_allowed=bool(row["drip_feed_allowed"]),
+            cancel_allowed=bool(row["cancel_allowed"]),
+            tags=row["tags"],
+            sort_order=row["sort_order"],
+            provider_service_id=row["provider_service_id"],
+            fallback_provider_code=row["fallback_provider_code"],
+            fallback_provider_service_id=row["fallback_provider_service_id"],
         )
 
 
@@ -162,6 +190,9 @@ class Order:
     charge_cents: int
     refunded_cents: int
     delivered_quantity: int | None
+    cost_cents: int
+    drip_runs: int | None
+    drip_interval_minutes: int | None
     status: OrderStatus
     priority: int
     attempts: int
@@ -192,6 +223,9 @@ class Order:
             charge_cents=row["charge_cents"],
             refunded_cents=row["refunded_cents"],
             delivered_quantity=row["delivered_quantity"],
+            cost_cents=row["cost_cents"],
+            drip_runs=row["drip_runs"],
+            drip_interval_minutes=row["drip_interval_minutes"],
             status=OrderStatus(row["status"]),
             priority=row["priority"],
             attempts=row["attempts"],
@@ -284,6 +318,13 @@ class WalletTransaction:
 # --------------------------------------------------------------------------- #
 
 
+class DripFeed(BaseModel):
+    """Optional drip-feed schedule for an order."""
+
+    runs: int = Field(ge=2, le=100)
+    interval_minutes: int = Field(ge=5, le=1440)
+
+
 class OrderCreate(BaseModel):
     """Body of ``POST /orders``."""
 
@@ -291,6 +332,7 @@ class OrderCreate(BaseModel):
     target: str = Field(min_length=3, max_length=2048, description="Profile, post or video link")
     quantity: int = Field(ge=1, le=1_000_000)
     external_ref: str | None = Field(default=None, max_length=128)
+    drip_feed: DripFeed | None = None
 
     @field_validator("target")
     @classmethod
@@ -314,6 +356,8 @@ class OrderView(BaseModel):
     charge_cents: int
     refunded_cents: int
     delivered_quantity: int | None
+    drip_runs: int | None
+    drip_interval_minutes: int | None
     status: str
     attempts: int
     provider_ref: str | None
@@ -336,6 +380,8 @@ class OrderView(BaseModel):
             charge_cents=order.charge_cents,
             refunded_cents=order.refunded_cents,
             delivered_quantity=order.delivered_quantity,
+            drip_runs=order.drip_runs,
+            drip_interval_minutes=order.drip_interval_minutes,
             status=order.status.value,
             attempts=order.attempts,
             provider_ref=order.provider_ref,
@@ -542,3 +588,25 @@ class OrdersPage(BaseModel):
 
     orders: list[OrderView]
     counts: dict[str, int]
+
+
+class RefillView(BaseModel):
+    """A refill request as shown to its owner."""
+
+    id: int
+    order_id: str
+    status: str
+    created_at: str
+    decided_at: str | None
+    note: str | None
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any], order_public_id: str) -> "RefillView":
+        return cls(
+            id=row["id"],
+            order_id=order_public_id,
+            status=row["status"],
+            created_at=row["created_at"],
+            decided_at=row["decided_at"],
+            note=row["note"],
+        )

@@ -38,6 +38,7 @@ log = logging.getLogger("panel.queue")
 _ORDER_COLUMNS = (
     "id, public_id, platform, service_code, target_input, target_url, target_id,"
     " target_kind, quantity, user_id, charge_cents, refunded_cents, delivered_quantity,"
+    " cost_cents, drip_runs, drip_interval_minutes,"
     " status, priority, attempts, max_attempts,"
     " next_attempt_at, locked_by, lease_expires_at, provider_ref, last_error,"
     " external_ref, created_at, updated_at, completed_at"
@@ -80,6 +81,9 @@ class QueueManager:
         external_ref: str | None = None,
         idempotency_key: str | None = None,
         priority: int = 0,
+        cost_cents: int = 0,
+        drip_runs: int | None = None,
+        drip_interval_minutes: int | None = None,
     ) -> tuple[Order, bool]:
         """Insert an order. Returns ``(order, created)``.
 
@@ -95,10 +99,11 @@ class QueueManager:
                     """
                     INSERT INTO orders (
                         public_id, platform, service_code, target_input, target_url,
-                        target_id, target_kind, quantity, status, priority, attempts,
+                        target_id, target_kind, quantity, cost_cents, drip_runs,
+                        drip_interval_minutes, status, priority, attempts,
                         max_attempts, next_attempt_at, external_ref, idempotency_key,
                         created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         public_id,
@@ -109,6 +114,9 @@ class QueueManager:
                         target.platform_id,
                         target.kind.value,
                         quantity,
+                        int(cost_cents),
+                        drip_runs,
+                        drip_interval_minutes,
                         OrderStatus.PENDING.value,
                         int(priority),
                         self.settings.max_attempts,
@@ -156,6 +164,9 @@ class QueueManager:
         external_ref: str | None = None,
         idempotency_key: str | None = None,
         priority: int = 0,
+        cost_cents: int = 0,
+        drip_runs: int | None = None,
+        drip_interval_minutes: int | None = None,
     ) -> tuple[Order, bool]:
         """Insert an order owned by ``user_id`` inside the caller's transaction.
 
@@ -169,10 +180,11 @@ class QueueManager:
             """
             INSERT INTO orders (
                 public_id, platform, service_code, target_input, target_url,
-                target_id, target_kind, quantity, user_id, charge_cents, status,
-                priority, attempts, max_attempts, next_attempt_at, external_ref,
-                idempotency_key, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
+                target_id, target_kind, quantity, user_id, charge_cents, cost_cents,
+                drip_runs, drip_interval_minutes, status, priority, attempts,
+                max_attempts, next_attempt_at, external_ref, idempotency_key,
+                created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
             """,
             (
                 public_id,
@@ -185,6 +197,9 @@ class QueueManager:
                 quantity,
                 user_id,
                 int(charge_cents),
+                int(cost_cents),
+                drip_runs,
+                drip_interval_minutes,
                 OrderStatus.PENDING.value,
                 int(priority),
                 self.settings.max_attempts,

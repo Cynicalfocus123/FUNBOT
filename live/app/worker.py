@@ -20,12 +20,13 @@ import logging
 import os
 import socket
 import uuid
+from dataclasses import replace
 from typing import AsyncIterator
 
 from .config import Settings
 from .db import Database
 from .models import Order, Service
-from .providers.base import DeliveryResult, ProviderError
+from .providers.base import DeliveryResult, ProviderAdapter, ProviderError
 from .providers.registry import AdapterRegistry, UnknownProvider
 from .queue_manager import QueueManager
 from .util import dumps, iso
@@ -146,7 +147,7 @@ class WorkerPool:
         try:
             async with self._lease_keeper(order.id, worker_id):
                 result = await asyncio.wait_for(
-                    adapter.deliver(order, service),
+                    self._deliver(order, service, adapter),
                     timeout=self.settings.delivery_timeout_seconds,
                 )
         except asyncio.TimeoutError:
@@ -205,6 +206,37 @@ class WorkerPool:
             note=result.message or None,
         )
         await self._log("info", worker_id, order.id, "delivery completed")
+
+    async def _deliver(
+        self, order: Order, service: Service, adapter: ProviderAdapter
+    ) -> DeliveryResult:
+        """Deliver through the primary adapter, with one fallback attempt.
+
+        A non-retryable primary rejection (e.g. "Incorrect service ID") is
+        retried once through the service's fallback provider when configured.
+        """
+        try:
+            return await adapter.deliver(order, service)
+        except ProviderError as exc:
+            if exc.retryable or not service.fallback_provider_code:
+                raise
+            try:
+                fallback = self.registry.get(service.fallback_provider_code)
+            except UnknownProvider:
+                raise exc
+            log.warning(
+                "primary provider %s rejected order %s (%s); trying fallback %s",
+                service.provider_code,
+                order.public_id,
+                exc,
+                service.fallback_provider_code,
+            )
+            fallback_service = replace(
+                service,
+                provider_code=service.fallback_provider_code,
+                provider_service_id=service.fallback_provider_service_id,
+            )
+            return await fallback.deliver(order, fallback_service)
 
     async def _load_service(self, order: Order) -> Service | None:
         row = await self.db.get_service(order.service_code)
