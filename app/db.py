@@ -378,6 +378,112 @@ CREATE TABLE IF NOT EXISTS api_keys (
 CREATE INDEX IF NOT EXISTS ix_api_keys_user ON api_keys(user_id, id);
 """
 
+# Version 9 adds the notification outbox, customer webhooks and per-user email
+# preferences. Delivery is decoupled from the change that produced it: rows are
+# written inside the affecting transaction and a sender loop works through them.
+_DDL_V9 = """
+CREATE TABLE IF NOT EXISTS notification_outbox (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel         TEXT NOT NULL CHECK (channel IN ('email', 'webhook')),
+    user_id         INTEGER NULL REFERENCES users(id),
+    event           TEXT NOT NULL,
+    target          TEXT NOT NULL,
+    payload_json    TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'sent', 'failed')),
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TEXT,
+    last_error      TEXT,
+    created_at      TEXT NOT NULL,
+    sent_at         TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_notification_outbox_due
+    ON notification_outbox(status, next_attempt_at);
+CREATE INDEX IF NOT EXISTS ix_notification_outbox_user
+    ON notification_outbox(user_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_notification_outbox_event
+    ON notification_outbox(event, created_at);
+
+CREATE TABLE IF NOT EXISTS user_webhooks (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL REFERENCES users(id),
+    url        TEXT NOT NULL,
+    secret     TEXT NOT NULL,
+    events     TEXT,
+    enabled    INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_user_webhooks_user ON user_webhooks(user_id, id);
+
+CREATE TABLE IF NOT EXISTS user_notification_prefs (
+    user_id              INTEGER PRIMARY KEY REFERENCES users(id),
+    email_order_updates  INTEGER NOT NULL DEFAULT 1,
+    email_ticket_replies INTEGER NOT NULL DEFAULT 1,
+    email_low_balance    INTEGER NOT NULL DEFAULT 1
+);
+"""
+
+# Version 10 adds referral commissions. ``referral_commissions`` holds one row
+# per order (UNIQUE order_id); ``referral_adjustments`` carries a negative
+# correction forward when an already-paid commission is reversed.
+_DDL_V10 = """
+CREATE TABLE IF NOT EXISTS referral_commissions (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    referrer_id      INTEGER NOT NULL REFERENCES users(id),
+    referred_user_id INTEGER NOT NULL REFERENCES users(id),
+    order_id         INTEGER NOT NULL UNIQUE REFERENCES orders(id),
+    amount_cents     INTEGER NOT NULL,
+    status           TEXT NOT NULL
+                     CHECK (status IN ('held', 'available', 'paid', 'reversed')),
+    available_at     TEXT NOT NULL,
+    created_at       TEXT NOT NULL,
+    paid_at          TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_referral_commissions_referrer
+    ON referral_commissions(referrer_id, status, id);
+CREATE INDEX IF NOT EXISTS ix_referral_commissions_referred
+    ON referral_commissions(referred_user_id, id);
+
+CREATE TABLE IF NOT EXISTS referral_adjustments (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    referrer_id   INTEGER NOT NULL REFERENCES users(id),
+    commission_id INTEGER UNIQUE REFERENCES referral_commissions(id),
+    amount_cents  INTEGER NOT NULL CHECK (amount_cents <> 0),
+    reason        TEXT NOT NULL,
+    settled_at    TEXT,
+    created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_referral_adjustments_referrer
+    ON referral_adjustments(referrer_id, settled_at);
+"""
+
+# Version 11 adds the cross-process job runner ledger (``job_runs``) and the
+# local drip-feed schedule. A job only starts when it can take its ``job_runs``
+# row lock, so two API/worker processes never run the same job concurrently.
+_DDL_V11 = """
+CREATE TABLE IF NOT EXISTS job_runs (
+    name             TEXT PRIMARY KEY,
+    locked_by        TEXT,
+    locked_until     TEXT,
+    last_started_at  TEXT,
+    last_finished_at TEXT,
+    last_status      TEXT,
+    last_error       TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_job_runs_locked_until ON job_runs(locked_until);
+
+CREATE TABLE IF NOT EXISTS drip_runs (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id     INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    run_number   INTEGER NOT NULL,
+    quantity     INTEGER NOT NULL,
+    scheduled_at TEXT NOT NULL,
+    started_at   TEXT,
+    UNIQUE (order_id, run_number)
+);
+CREATE INDEX IF NOT EXISTS ix_drip_runs_due ON drip_runs(started_at, scheduled_at);
+"""
+
 # Ordered (version, DDL) pairs. Never edit an entry once it has shipped: append
 # a new version instead so deployed databases can catch up step by step.
 _MIGRATIONS: list[tuple[int, str]] = [
@@ -389,6 +495,9 @@ _MIGRATIONS: list[tuple[int, str]] = [
     (6, _DDL_V6),
     (7, _DDL_V7),
     (8, _DDL_V8),
+    (9, _DDL_V9),
+    (10, _DDL_V10),
+    (11, _DDL_V11),
 ]
 
 

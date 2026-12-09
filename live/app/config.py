@@ -76,6 +76,41 @@ class Settings(BaseSettings):
     #: Largest accepted attachment, in bytes (2 MB).
     ticket_max_attachment_bytes: int = Field(default=2 * 1024 * 1024, ge=1024)
 
+    # Notifications -----------------------------------------------------------
+    #: SMTP relay for notification emails. An empty host disables email: the
+    #: outbox marks such rows ``failed`` with "smtp not configured".
+    smtp_host: str = ""
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_starttls: bool = True
+    #: Warn a customer when their wallet drops below this (integer cents).
+    low_balance_cents: int = Field(default=1000, ge=0)
+
+    # Referrals ---------------------------------------------------------------
+    #: Commission paid to a referrer on a completed/partial order, in basis points.
+    referral_commission_bps: int = Field(default=500, ge=0, le=10000)
+    #: Smallest referral wallet withdrawal, in integer cents.
+    referral_min_payout_cents: int = Field(default=1000, ge=1)
+    #: Days a commission is held before it becomes withdrawable.
+    referral_hold_days: int = Field(default=7, ge=0)
+
+    # Scheduler ---------------------------------------------------------------
+    #: Run the in-process job scheduler with the API (task 13).
+    run_scheduler: bool = True
+    scheduler_tick_seconds: float = Field(default=5.0, gt=0)
+    provider_poll_interval_seconds: int = Field(default=120, ge=1)
+    provider_balance_interval_seconds: int = Field(default=1800, ge=1)
+    provider_sync_interval_seconds: int = Field(default=21600, ge=1)
+    notification_send_interval_seconds: int = Field(default=30, ge=1)
+    referral_release_interval_seconds: int = Field(default=3600, ge=1)
+    drip_feed_interval_seconds: int = Field(default=60, ge=1)
+    cleanup_interval_seconds: int = Field(default=86400, ge=1)
+    stuck_order_interval_seconds: int = Field(default=900, ge=1)
+    #: An ``awaiting`` order older than this is flagged to the admins.
+    stuck_awaiting_hours: int = Field(default=48, ge=1)
+
     # Rate limiting -----------------------------------------------------------
     #: Reseller API quota per API key, per minute (in memory, per process).
     rate_api_per_min: int = Field(default=120, ge=1)

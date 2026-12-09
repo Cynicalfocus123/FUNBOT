@@ -59,6 +59,7 @@ class EventKind(str, Enum):
     CANCELLED = "cancelled"
     LEASE_EXPIRED = "lease_expired"
     MANUAL_NOTE = "manual_note"
+    DRIP_RUN_STARTED = "drip_run_started"
 
 
 class Role(str, Enum):
@@ -79,6 +80,33 @@ class WalletKind(str, Enum):
     ADMIN_CREDIT = "admin_credit"
     ADMIN_DEBIT = "admin_debit"
     REFERRAL_COMMISSION = "referral_commission"
+
+
+class NotificationEvent(str, Enum):
+    """Events that can be e-mailed to a customer or POSTed to a webhook."""
+
+    ORDER_COMPLETED = "order.completed"
+    ORDER_PARTIAL = "order.partial"
+    ORDER_CANCELLED = "order.cancelled"
+    ORDER_FAILED = "order.failed"
+    TICKET_STAFF_REPLY = "ticket.staff_reply"
+    DEPOSIT_APPROVED = "deposit.approved"
+    DEPOSIT_REJECTED = "deposit.rejected"
+    BALANCE_LOW = "balance.low"
+    PROVIDER_LOW_BALANCE = "provider.low_balance"
+    #: Task 13: an ``awaiting`` order has not moved for too long.
+    ORDER_STUCK = "order.stuck"
+    #: Task 11: the synchronous "test this webhook" button.
+    WEBHOOK_TEST = "webhook.test"
+
+
+class CommissionStatus(str, Enum):
+    """Lifecycle of one referral commission."""
+
+    HELD = "held"
+    AVAILABLE = "available"
+    PAID = "paid"
+    REVERSED = "reversed"
 
 
 class TicketCategory(str, Enum):
@@ -916,3 +944,49 @@ class ApiKeyCreateRequest(BaseModel):
     @classmethod
     def _clean_name(cls, value: Any) -> Any:
         return _strip_text(value)
+
+
+# --------------------------------------------------------------------------- #
+# Notification request schemas (task 11)
+# --------------------------------------------------------------------------- #
+class NotificationPrefsUpdate(BaseModel):
+    """Body of ``PUT /me/notification-prefs``.
+
+    Only the fields present in the request are changed; an omitted flag keeps
+    its current value. All three default to enabled for a new account.
+    """
+
+    email_order_updates: bool | None = None
+    email_ticket_replies: bool | None = None
+    email_low_balance: bool | None = None
+
+
+class WebhookCreateRequest(BaseModel):
+    """Body of ``POST /me/webhooks``."""
+
+    url: str = Field(min_length=8, max_length=2048)
+    events: list[str] = Field(min_length=1, max_length=32)
+
+    @field_validator("url", mode="before")
+    @classmethod
+    def _clean_url(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @field_validator("events")
+    @classmethod
+    def _known_events(cls, value: list[str]) -> list[str]:
+        known = {event.value for event in NotificationEvent}
+        cleaned: list[str] = []
+        for item in value:
+            name = item.strip()
+            if not name:
+                continue
+            if name not in known:
+                raise ValueError(f"unknown notification event: {name}")
+            if name not in cleaned:
+                cleaned.append(name)
+        if not cleaned:
+            raise ValueError("at least one notification event is required")
+        return cleaned

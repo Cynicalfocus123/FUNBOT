@@ -28,6 +28,7 @@ from .models import (
     User,
     WalletKind,
 )
+from .notify.outbox import maybe_balance_low
 from .pricing import quote
 from .queue_manager import QueueManager
 from .urlresolver import UnresolvableTarget
@@ -52,6 +53,7 @@ async def place_order(
     db: Database = request.app.state.db
     queue: QueueManager = request.app.state.queue
     resolver = request.app.state.resolver
+    settings = request.app.state.settings
 
     row = await db.get_service(payload.service_code)
     if row is None:
@@ -137,7 +139,7 @@ async def place_order(
                 )
                 if charge > 0:
                     # Same transaction: a failed charge rolls the insert back.
-                    await wallet_apply(
+                    balance_after = await wallet_apply(
                         conn,
                         user.id,
                         -charge,
@@ -145,6 +147,8 @@ async def place_order(
                         order_id=order.id,
                         note=f"order charge: {service.code}",
                     )
+                    # Same transaction as the debit, so a rollback drops the alert.
+                    await maybe_balance_low(conn, user.id, balance_after, settings)
     except InsufficientFunds as exc:
         raise HTTPException(
             status_code=402,

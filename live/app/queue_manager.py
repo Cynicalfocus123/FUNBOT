@@ -23,6 +23,7 @@ from .config import Settings
 from .db import Database
 from .models import (
     EventKind,
+    NotificationEvent,
     Order,
     OrderStatus,
     ResolvedTarget,
@@ -30,6 +31,8 @@ from .models import (
     TargetKind,
     WalletKind,
 )
+from .notify.outbox import notify_order_event
+from .referrals import create_commission_for_order, reverse_commission_for_refund
 from .util import compute_backoff, dumps, iso, utc_now
 from .wallet import apply as wallet_apply, ceil_div
 
@@ -348,6 +351,11 @@ class QueueManager:
                 OrderStatus.COMPLETED.value,
                 actor,
             )
+            await notify_order_event(
+                conn, order_id, NotificationEvent.ORDER_COMPLETED.value
+            )
+            # Same transaction: a rollback also drops the referral commission.
+            await create_commission_for_order(conn, order_id, self.settings)
         log.info("order %s completed", order_id)
 
     async def mark_awaiting(
@@ -412,10 +420,16 @@ class QueueManager:
                     conn, order_id, EventKind.FAILED, error[:2000],
                     {"status": status.value, "attempts": attempts},
                 )
-                await self._refund(conn, order_id, note=f"refund: order {status.value}")
+                refunded = await self._refund(
+                    conn, order_id, note=f"refund: order {status.value}"
+                )
                 await self._audit_status(
                     conn, order_id, before_status, status.value, actor
                 )
+                if refunded > 0:
+                    await notify_order_event(
+                        conn, order_id, NotificationEvent.ORDER_FAILED.value
+                    )
                 log.warning("order %s -> %s: %s", order_id, status.value, error[:300])
                 return status
 
@@ -531,6 +545,9 @@ class QueueManager:
             await self._audit_status(
                 conn, order_id, current["status"], OrderStatus.CANCELLED.value, actor
             )
+            await notify_order_event(
+                conn, order_id, NotificationEvent.ORDER_CANCELLED.value
+            )
             return True
 
     async def mark_partial(
@@ -581,6 +598,10 @@ class QueueManager:
             await self._audit_status(
                 conn, order_id, row["status"], OrderStatus.PARTIAL.value, actor
             )
+            await notify_order_event(
+                conn, order_id, NotificationEvent.ORDER_PARTIAL.value
+            )
+            await create_commission_for_order(conn, order_id, self.settings)
         log.info("order %s partially delivered (%s/%s)", order_id, delivered, quantity)
 
     # -- maintenance -------------------------------------------------------
@@ -610,7 +631,7 @@ class QueueManager:
                         conn, row["id"], EventKind.LEASE_EXPIRED,
                         "lease expired after final attempt", {"dead_letter": True},
                     )
-                    await self._refund(
+                    refunded = await self._refund(
                         conn, row["id"], note="refund: order dead_letter"
                     )
                     await self._audit_status(
@@ -619,6 +640,10 @@ class QueueManager:
                         OrderStatus.IN_PROGRESS.value,
                         OrderStatus.DEAD_LETTER.value,
                     )
+                    if refunded > 0:
+                        await notify_order_event(
+                            conn, row["id"], NotificationEvent.ORDER_FAILED.value
+                        )
                 else:
                     await conn.execute(
                         "UPDATE orders SET status = ?, updated_at = ?,"
@@ -643,7 +668,9 @@ class QueueManager:
         cutoff = iso(utc_now() - timedelta(days=older_than_days))
         async with self.db.transaction() as conn:
             cursor = await conn.execute(
-                "DELETE FROM orders WHERE status IN (?, ?, ?, ?) AND updated_at < ?",
+                "DELETE FROM orders WHERE status IN (?, ?, ?, ?) AND updated_at < ?"
+                " AND NOT EXISTS (SELECT 1 FROM referral_commissions c"
+                "  WHERE c.order_id = orders.id)",
                 (
                     OrderStatus.COMPLETED.value,
                     OrderStatus.FAILED.value,
@@ -846,6 +873,8 @@ class QueueManager:
             "UPDATE orders SET refunded_cents = refunded_cents + ? WHERE id = ?",
             (amount, order_id),
         )
+        # A refund can reverse an already-earned commission in the same commit.
+        await reverse_commission_for_refund(conn, order_id)
         return amount
 
     async def _event(

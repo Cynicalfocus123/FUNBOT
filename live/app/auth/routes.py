@@ -13,6 +13,7 @@ from ..audit import record as audit_record
 from ..config import Settings
 from ..db import Database
 from ..models import AuthResponse, LoginRequest, SignupRequest, User, UserView
+from ..referrals import signup_referral_allowed
 from ..util import iso
 from .accounts import create_user
 from .deps import extract_token, get_current_user, get_optional_user
@@ -75,13 +76,19 @@ async def signup(
                     )
 
             referred_by: int | None = None
+            ignored_referral_id: int | None = None
             if referral_code is not None:
                 async with conn.execute(
                     "SELECT id FROM users WHERE referral_code = ?", (referral_code,)
                 ) as cur:
                     referrer = await cur.fetchone()
                 if referrer is not None:
-                    referred_by = referrer["id"]
+                    if await signup_referral_allowed(
+                        conn, int(referrer["id"]), _client_ip(request)
+                    ):
+                        referred_by = int(referrer["id"])
+                    else:
+                        ignored_referral_id = int(referrer["id"])
 
             user_id = await create_user(
                 conn,
@@ -108,6 +115,22 @@ async def signup(
                 },
                 ip=_client_ip(request),
             )
+            if ignored_referral_id is not None:
+                # Same IP as the referrer's last login within 24h: dropped, but
+                # recorded so the operator can see why the referral did not apply.
+                await audit_record(
+                    conn,
+                    actor=user,
+                    action="referral.ignored",
+                    entity_type="user",
+                    entity_id=user.public_id,
+                    after={
+                        "referrer_id": ignored_referral_id,
+                        "reason": "same_ip_recent_login",
+                        "ip": _client_ip(request),
+                    },
+                    ip=_client_ip(request),
+                )
     except sqlite3.IntegrityError as exc:
         # Safety net for a concurrent signup that wins the unique constraint.
         raise HTTPException(

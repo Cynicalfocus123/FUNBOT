@@ -34,6 +34,7 @@ from ..audit import Actor, record as audit_record
 from ..auth.deps import get_current_user, get_optional_user, require_admin_access
 from ..config import Settings
 from ..db import Database
+from ..notify.outbox import notify_ticket_staff_reply
 from ..models import (
     CannedResponseCreateRequest,
     CannedResponsePatchRequest,
@@ -771,6 +772,14 @@ async def reply_as_staff(
                 },
                 ip=_client_ip(request),
             )
+            if not internal_note:
+                await notify_ticket_staff_reply(
+                    conn,
+                    ticket_public_id=public_id,
+                    subject=row["subject"],
+                    user_id=int(row["user_id"]),
+                    reply_id=reply_id,
+                )
     except BaseException:
         remove_stored(settings.ticket_upload_dir, stored)
         raise

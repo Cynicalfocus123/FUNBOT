@@ -17,6 +17,7 @@ from .audit import record as audit_record
 from .config import Settings
 from .db import Database
 from .models import Platform, TargetKind
+from .notify.outbox import maybe_provider_low_balance
 from .providers.base import ProviderError
 from .providers.registry import AdapterRegistry, UnknownProvider
 from .providers.smm_v2 import MAX_STATUS_BATCH, amount_to_cents
@@ -312,11 +313,16 @@ async def check_balance(
         raise
 
     now = iso()
-    await db.execute(
-        "UPDATE providers SET balance_cents = ?, balance_checked_at = ?,"
-        " last_error = NULL WHERE code = ?",
-        (balance_cents, now, provider_code),
-    )
+    async with db.transaction() as conn:
+        await conn.execute(
+            "UPDATE providers SET balance_cents = ?, balance_checked_at = ?,"
+            " last_error = NULL WHERE code = ?",
+            (balance_cents, now, provider_code),
+        )
+        # Same transaction: the balance and the "balance is low" alert agree.
+        await maybe_provider_low_balance(
+            conn, provider_code, balance_cents, settings
+        )
     if balance_cents < settings.provider_low_balance_cents:
         log.warning(
             "provider %s balance is low: %s cents (threshold %s)",

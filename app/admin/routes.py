@@ -17,6 +17,7 @@ from ..audit import Actor, record as audit_record
 from ..auth.deps import require_admin_access
 from ..models import (
     BalanceAdjustRequest,
+    NotificationEvent,
     BanUserRequest,
     BulkServiceRequest,
     CategoryCreateRequest,
@@ -35,6 +36,7 @@ from ..models import (
     WalletKind,
     WalletTransactionView,
 )
+from ..notify.outbox import maybe_balance_low, notify_deposit
 from ..provider_sync import check_balance, poll_open_orders, sync_services
 from ..providers.base import ProviderError
 from ..providers.registry import UnknownProvider
@@ -605,6 +607,7 @@ async def adjust_balance(
 ) -> dict[str, Any]:
     """Credit (positive) or debit (negative) an account, journaled in the wallet."""
     db = request.app.state.db
+    settings = request.app.state.settings
     row = await _require_user(request, public_id)
     kind = (
         WalletKind.ADMIN_CREDIT
@@ -621,6 +624,10 @@ async def adjust_balance(
                 note=payload.note,
                 created_by=_actor_id(admin),
             )
+            if payload.amount_cents < 0:
+                await maybe_balance_low(
+                    conn, int(row["id"]), balance_after, settings
+                )
             await audit_record(
                 conn,
                 actor=_actor(admin),
@@ -727,6 +734,13 @@ async def approve_deposit(
             },
             ip=_client_ip(request),
         )
+        await notify_deposit(
+            conn,
+            event=NotificationEvent.DEPOSIT_APPROVED.value,
+            user_id=int(row["user_id"]),
+            deposit_id=deposit_id,
+            amount_cents=int(row["amount_cents"]),
+        )
     decided = await db.fetchone(
         f"{_DEPOSIT_WITH_USER} WHERE d.id = ?", (deposit_id,)
     )
@@ -775,6 +789,14 @@ async def reject_deposit(
                 "note": payload.note,
             },
             ip=_client_ip(request),
+        )
+        await notify_deposit(
+            conn,
+            event=NotificationEvent.DEPOSIT_REJECTED.value,
+            user_id=int(row["user_id"]),
+            deposit_id=deposit_id,
+            amount_cents=int(row["amount_cents"]),
+            note=payload.note,
         )
     decided = await db.fetchone(
         f"{_DEPOSIT_WITH_USER} WHERE d.id = ?", (deposit_id,)

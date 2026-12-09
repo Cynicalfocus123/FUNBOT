@@ -24,6 +24,8 @@ from .auth.throttle import LoginThrottle
 from .config import Settings
 from .db import Database
 from .me import router as me_router
+from .notify.routes import admin_router as notify_admin_router
+from .notify.routes import router as notify_router
 from .models import (
     OrderCreate,
     OrderStatus,
@@ -38,6 +40,10 @@ from .providers.registry import AdapterRegistry
 from .pricing import quote
 from .queue_manager import QueueManager
 from .ratelimit import RateLimiter, client_ip
+from .referrals.routes import admin_router as referrals_admin_router
+from .referrals.routes import router as referrals_router
+from .scheduler import build_scheduler
+from .scheduler_routes import admin_router as scheduler_admin_router
 from .tickets.routes import admin_router as tickets_admin_router
 from .tickets.routes import router as tickets_router
 from .urlresolver import UrlResolver
@@ -60,6 +66,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         queue = QueueManager(db, settings)
         resolver = UrlResolver(settings)
         worker = WorkerPool(db, queue, registry, settings)
+        scheduler = build_scheduler(db, queue, registry, settings)
 
         app.state.settings = settings
         app.state.db = db
@@ -67,13 +74,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.queue = queue
         app.state.resolver = resolver
         app.state.worker = worker
+        app.state.scheduler = scheduler
         app.state.login_throttle = LoginThrottle()
 
         if settings.embed_worker:
             await worker.start()
+        if settings.run_scheduler:
+            await scheduler.start()
         try:
             yield
         finally:
+            await scheduler.stop()
             await worker.stop()
             await registry.aclose()
             await db.close()
@@ -125,9 +136,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(me_router)
     app.include_router(api_keys_router)
     app.include_router(tickets_router)
+    app.include_router(notify_router)
+    app.include_router(referrals_router)
     app.include_router(admin_router)
     app.include_router(analytics_router)
     app.include_router(tickets_admin_router)
+    app.include_router(notify_admin_router)
+    app.include_router(referrals_admin_router)
+    app.include_router(scheduler_admin_router)
     app.include_router(api_v2_router)
 
     async def admin_guard(
