@@ -4,6 +4,7 @@
 3. Be precise. Do ONLY this task. Do not refactor, rename or restyle anything this task does not list.
 4. Do NOT skip anything. Every numbered requirement below is mandatory. If one is impossible, stop and tell me why instead of skipping it.
 5. Scope boundary (see README.md): no bot accounts, fake account creation, credential/session harvesting, CAPTCHA/SMS bypass, or proxy rotation to avoid detection. Fulfilment only goes through a provider adapter.
+6. LIVE FOLDER: `live/` is the copy that goes to the server and must ALWAYS match the project. Never edit files inside `live/` directly - change the project file, then run `python -m scripts.sync_live`. Run it after your last change, then run the test command (`tests/test_live_sync.py` fails if `live/` is out of date). The task is NOT done until `live/` is synced and all tests pass. Files inside `live/` are allowed to change only through this script.
 
 ## Project context
 - Backend: Python 3.10+, FastAPI, aiosqlite (SQLite WAL), pydantic v2, pydantic-settings. Code is in `app/`, tests in `tests/` (unittest).
@@ -12,11 +13,12 @@
 - Money is ALWAYS integer cents (`*_cents` columns). Never store money as float.
 - Front-end files (index.html, service.html, auth.html, dashboard.html, app.js, data.js) are NOT part of this task unless the task says so.
 
-## When you finish, reply with exactly these 4 things
+## When you finish, reply with exactly these 5 things
 1. A table with EVERY numbered requirement of this task → DONE / NOT DONE (+ reason if not done).
 2. The list of files you created or changed.
 3. The full output of the test command. All old and new tests must pass.
 4. Anything you removed or changed in existing code, and why.
+5. The output of `python -m scripts.sync_live --check` (it must say "live/ is in sync").
 
 ---
 

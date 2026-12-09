@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Grow Your Social Media · MSTAR Panel</title>
+  <meta name="description" content="Grow on Instagram, TikTok, YouTube and more with instant delivery and transparent pricing.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: { DEFAULT: "#2563EB", 50: "#EFF6FF", 100: "#DBEAFE", 600: "#1D4ED8", 700: "#1E40AF" },
+            accent: { DEFAULT: "#F59E0B", 50: "#FFFBEB", 100: "#FEF3C7", 600: "#D97706" },
+            surface: "#F7F8FA",
+            ink: "#0F172A"
+          },
+          fontFamily: { sans: ['"Plus Jakarta Sans"', "system-ui", "sans-serif"] },
+          boxShadow: {
+            soft: "0 10px 40px -18px rgba(15,23,42,.22)",
+            card: "0 1px 2px rgba(15,23,42,.04), 0 16px 40px -24px rgba(15,23,42,.28)"
+          },
+          keyframes: { float: { "0%,100%": { transform: "translateY(0)" }, "50%": { transform: "translateY(-10px)" } } },
+          animation: { float: "float 6s ease-in-out infinite" }
+        }
+      }
+    };
+  </script>
+</head>
+<body data-page="index" data-title="Grow Your Social Media" class="bg-white font-sans text-slate-600 antialiased">
+
+  <!-- ============================== navbar ============================== -->
+  <header class="sticky top-0 z-50 border-b border-slate-100 bg-white/90 backdrop-blur">
+    <div class="mx-auto flex h-[72px] max-w-7xl items-center gap-3 px-4 sm:gap-6 sm:px-6 lg:px-8">
+      <a href="index.html" class="flex shrink-0 items-center gap-2.5">
+        <span class="grid h-10 w-10 place-items-center rounded-xl bg-brand text-lg font-extrabold text-white shadow-sm">M</span>
+        <span class="text-base font-extrabold tracking-tight text-ink sm:text-lg" data-brand>MSTAR Panel</span>
+      </a>
+
+      <nav class="hidden items-center gap-0.5 lg:flex">
+        <a href="index.html" class="rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand">Home</a>
+        <div class="relative">
+          <button id="servicesToggle" type="button" class="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-ink">
+            Services <i class="fa-solid fa-chevron-down text-[9px] text-slate-400"></i>
+          </button>
+          <div id="servicesMenu" class="absolute left-0 top-full mt-2 hidden w-64 rounded-2xl border border-slate-100 bg-white p-2 shadow-soft"></div>
+        </div>
+        <a href="#how-it-works" class="rounded-full px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-ink">How It Works</a>
+        <a href="#reviews" class="rounded-full px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-ink">Reviews</a>
+        <a href="#faq" class="rounded-full px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-ink">FAQ</a>
+        <a href="#" data-demo="The blog is not part of this prototype." class="rounded-full px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-ink">Blog</a>
+      </nav>
+
+      <div id="navAuth" class="ml-auto flex items-center gap-2">
+        <a href="auth.html?mode=login" class="rounded-full border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50">Log in</a>
+        <a href="auth.html?mode=signup" class="rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-600">Sign Up</a>
+      </div>
+
+      <button type="button" data-menu-toggle="mobileMenu" class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-slate-200 text-slate-600 lg:hidden" aria-label="Menu">
+        <i class="fa-solid fa-bars"></i>
+      </button>
+    </div>
+    <div id="mobileMenu" class="hidden border-t border-slate-100 bg-white px-4 py-3 lg:hidden">
+      <div class="flex flex-col gap-1 text-sm font-medium text-slate-600">
+        <a class="rounded-lg px-3 py-2 hover:bg-slate-50" href="#how-it-works">How It Works</a>
+        <a class="rounded-lg px-3 py-2 hover:bg-slate-50" href="#reviews">Reviews</a>
+        <a class="rounded-lg px-3 py-2 hover:bg-slate-50" href="#faq">FAQ</a>
+        <a class="rounded-lg px-3 py-2 hover:bg-slate-50" href="#services">Services</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- =============================== hero =============================== -->
+  <section class="relative overflow-hidden">
+    <div class="pointer-events-none absolute -right-32 -top-32 h-[460px] w-[460px] rounded-full bg-blue-50 blur-3xl"></div>
+    <div class="pointer-events-none absolute -left-40 bottom-0 h-[360px] w-[360px] rounded-full bg-amber-50/70 blur-3xl"></div>
+
+    <div class="mx-auto grid max-w-7xl items-center gap-14 px-4 pb-16 pt-12 sm:px-6 lg:grid-cols-2 lg:gap-8 lg:px-8 lg:pb-24 lg:pt-16">
+      <div class="relative">
+        <span class="inline-flex items-center gap-2 rounded-full border border-amber-200/70 bg-amber-50 px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-wide text-amber-700">
+          <i class="fa-solid fa-bolt text-[10px]"></i> #1 Social Media Marketing Panel
+        </span>
+
+        <h1 class="mt-5 text-[42px] font-extrabold leading-[1.05] tracking-tight text-ink sm:text-[56px]">
+          Grow Your<br>Social Media
+        </h1>
+
+        <p class="mt-5 max-w-xl text-[15px] leading-relaxed text-slate-500">
+          <span data-brand class="font-semibold text-slate-700">MSTAR Panel</span> has completed
+          <span class="font-bold text-amber-500">3,412,890</span> orders for creators, brands and agencies.
+          Instant start, transparent pricing and a dashboard that shows every delivery.
+        </p>
+
+        <div class="mt-5 inline-flex items-center gap-2.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 shadow-sm">
+          <span class="relative flex h-2 w-2">
+            <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70"></span>
+            <span class="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
+          </span>
+          <span id="liveActivity" class="text-xs font-medium text-slate-600 transition-opacity duration-300">859 comments delivered · 30 mins ago</span>
+        </div>
+
+        <ul class="mt-6 flex flex-wrap gap-x-6 gap-y-3 text-sm font-medium text-slate-600">
+          <li class="inline-flex items-center gap-2"><i class="fa-solid fa-circle-check text-emerald-500"></i>Trusted</li>
+          <li class="inline-flex items-center gap-2"><i class="fa-solid fa-circle-check text-emerald-500"></i>Fast delivery</li>
+          <li class="inline-flex items-center gap-2"><i class="fa-solid fa-circle-check text-emerald-500"></i>Affordable</li>
+        </ul>
+
+        <form id="heroForm" class="mt-7 flex max-w-lg flex-col gap-2.5 sm:flex-row">
+          <input id="heroEmail" type="email" placeholder="Enter your email"
+                 class="w-full rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-blue-300 focus:ring-4 focus:ring-blue-50">
+          <button type="submit" class="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-brand px-6 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-600">
+            Get started for free <i class="fa-solid fa-arrow-right text-xs"></i>
+          </button>
+        </form>
+
+        <div class="mt-7 flex flex-wrap items-center gap-4">
+          <div class="flex -space-x-2.5">
+            <span class="grid h-9 w-9 place-items-center rounded-full border-2 border-white bg-gradient-to-br from-rose-400 to-orange-400 text-[11px] font-bold text-white">A</span>
+            <span class="grid h-9 w-9 place-items-center rounded-full border-2 border-white bg-gradient-to-br from-blue-400 to-indigo-500 text-[11px] font-bold text-white">M</span>
+            <span class="grid h-9 w-9 place-items-center rounded-full border-2 border-white bg-gradient-to-br from-emerald-400 to-teal-500 text-[11px] font-bold text-white">J</span>
+            <span class="grid h-9 w-9 place-items-center rounded-full border-2 border-white bg-gradient-to-br from-violet-400 to-fuchsia-500 text-[11px] font-bold text-white">S</span>
+            <span class="grid h-9 w-9 place-items-center rounded-full border-2 border-white bg-slate-100 text-[10px] font-bold text-slate-500">+</span>
+          </div>
+          <div>
+            <div class="flex items-center gap-1 text-amber-400">
+              <i class="fa-solid fa-star text-xs"></i><i class="fa-solid fa-star text-xs"></i><i class="fa-solid fa-star text-xs"></i><i class="fa-solid fa-star text-xs"></i><i class="fa-solid fa-star text-xs"></i>
+              <span class="ml-1.5 text-xs font-semibold text-slate-500">4.9 / 5</span>
+            </div>
+            <p class="mt-0.5 text-xs text-slate-400">Trusted by 300,000+ users</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- hero visual -->
+      <div class="relative mx-auto h-[360px] w-full max-w-[430px] sm:h-[420px]">
+        <div class="absolute inset-4 rounded-full bg-gradient-to-br from-blue-500 via-blue-600 to-indigo-600 shadow-[0_36px_90px_-30px_rgba(37,99,235,.65)]"></div>
+        <div class="absolute inset-0 rounded-full border border-dashed border-blue-200"></div>
+
+        <div class="absolute left-1/2 top-1/2 w-[200px] -translate-x-1/2 -translate-y-1/2 -rotate-3 rounded-2xl bg-white p-3 shadow-2xl sm:w-[235px]">
+          <div class="flex items-center gap-2">
+            <span class="h-8 w-8 rounded-full bg-gradient-to-br from-pink-400 to-orange-400"></span>
+            <div class="leading-tight">
+              <div class="text-[11px] font-bold text-ink">@yourbrand</div>
+              <div class="text-[9px] text-slate-400">Sponsored</div>
+            </div>
+            <i class="fa-solid fa-ellipsis ml-auto text-xs text-slate-300"></i>
+          </div>
+          <div class="mt-2.5 grid aspect-square place-items-center rounded-xl bg-gradient-to-br from-slate-100 to-slate-200">
+            <i class="fa-regular fa-image text-3xl text-slate-300"></i>
+          </div>
+          <div class="mt-2.5 flex items-center gap-3 text-xs text-slate-400">
+            <i class="fa-solid fa-heart text-rose-500"></i><span>12.4k</span>
+            <i class="fa-regular fa-comment"></i><span>842</span>
+            <i class="fa-regular fa-paper-plane"></i>
+            <i class="fa-regular fa-bookmark ml-auto"></i>
+          </div>
+        </div>
+
+        <div class="absolute -left-1 top-6 flex items-center gap-2.5 rounded-2xl bg-white px-3.5 py-2.5 shadow-xl sm:top-10">
+          <span class="grid h-9 w-9 place-items-center rounded-full bg-emerald-50 text-emerald-500"><i class="fa-solid fa-thumbs-up text-sm"></i></span>
+          <div class="leading-tight">
+            <div class="text-xs font-bold text-ink">+2,480</div>
+            <div class="text-[10px] text-slate-400">new likes</div>
+          </div>
+        </div>
+
+        <div class="absolute -right-1 top-24 hidden items-center gap-2.5 rounded-2xl bg-white px-3.5 py-2.5 shadow-xl sm:flex">
+          <span class="grid h-9 w-9 place-items-center rounded-full bg-rose-50 text-rose-500"><i class="fa-solid fa-heart text-sm"></i></span>
+          <div class="leading-tight">
+            <div class="text-xs font-bold text-ink">+8,912</div>
+            <div class="text-[10px] text-slate-400">followers</div>
+          </div>
+        </div>
+
+        <div class="absolute bottom-6 left-2 hidden items-center gap-2.5 rounded-2xl bg-white px-3.5 py-2.5 shadow-xl sm:flex">
+          <span class="grid h-9 w-9 place-items-center rounded-full bg-amber-50 text-amber-500"><i class="fa-solid fa-star text-sm"></i></span>
+          <div class="leading-tight">
+            <div class="text-xs font-bold text-ink">Top rated</div>
+            <div class="text-[10px] text-slate-400">since 2019</div>
+          </div>
+        </div>
+
+        <div class="absolute bottom-0 right-0 grid h-20 w-20 place-items-center rounded-full bg-white shadow-xl sm:-right-1 sm:bottom-4 sm:h-[86px] sm:w-[86px]">
+          <div class="text-center">
+            <div class="text-base font-extrabold leading-none text-ink sm:text-lg">4.9<span class="text-[10px] font-semibold text-slate-400">/5</span></div>
+            <div class="mt-1 text-[8px] font-semibold uppercase tracking-wide text-slate-400 sm:text-[9px]">Rating</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =============================== stats ============================== -->
+  <section class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+    <div id="statsBar" class="grid grid-cols-2 gap-y-8 rounded-3xl border border-slate-100 bg-white px-4 py-8 shadow-card sm:grid-cols-3 lg:grid-cols-5 lg:divide-x lg:divide-slate-100">
+      <div class="px-2 text-center lg:px-5">
+        <div class="text-2xl font-extrabold tracking-tight text-amber-500 sm:text-[28px]"><span data-count="3412890" data-format="compact">0</span></div>
+        <div class="mt-1 text-xs font-medium text-slate-500">Orders Completed</div>
+      </div>
+      <div class="px-2 text-center lg:px-5">
+        <div class="text-2xl font-extrabold tracking-tight text-amber-500 sm:text-[28px]"><span data-count="128540000" data-format="compact">0</span></div>
+        <div class="mt-1 text-xs font-medium text-slate-500">Followers Delivered</div>
+      </div>
+      <div class="px-2 text-center lg:px-5">
+        <div class="text-2xl font-extrabold tracking-tight text-amber-500 sm:text-[28px]"><span data-count="890000000" data-format="compact">0</span></div>
+        <div class="mt-1 text-xs font-medium text-slate-500">Likes Delivered</div>
+      </div>
+      <div class="px-2 text-center lg:px-5">
+        <div class="text-2xl font-extrabold tracking-tight text-amber-500 sm:text-[28px]"><span data-count="0.0001" data-format="price">$0.0001</span></div>
+        <div class="mt-1 text-xs font-medium text-slate-500">Starting From Price</div>
+      </div>
+      <div class="px-2 text-center lg:px-5">
+        <div class="text-2xl font-extrabold tracking-tight text-amber-500 sm:text-[28px]"><span data-count="1248" data-format="plain">0</span></div>
+        <div class="mt-1 text-xs font-medium text-slate-500">Services</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================= services ============================= -->
+  <section id="services" class="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+    <div class="mx-auto max-w-2xl text-center">
+      <span class="text-[11px] font-bold uppercase tracking-[0.18em] text-brand">Our services</span>
+      <h2 class="mt-2 text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">Every platform, one dashboard</h2>
+      <p class="mt-3 text-sm leading-relaxed text-slate-500">Pick a platform, choose a service and paste your link. Delivery starts within minutes and every order is tracked.</p>
+    </div>
+    <div id="servicesGrid" class="mt-10 grid grid-cols-2 gap-3.5 md:grid-cols-3 lg:grid-cols-5"></div>
+  </section>
+
+  <!-- ============================ how it works ========================== -->
+  <section id="how-it-works" class="bg-surface py-16 lg:py-24">
+    <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div class="mx-auto max-w-2xl text-center">
+        <span class="text-[11px] font-bold uppercase tracking-[0.18em] text-brand">How it works</span>
+        <h2 class="mt-2 text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">Three steps, zero friction</h2>
+      </div>
+      <div class="mt-10 grid gap-4 md:grid-cols-3">
+        <div class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
+          <span class="grid h-11 w-11 place-items-center rounded-xl bg-blue-50 text-brand"><i class="fa-solid fa-magnifying-glass"></i></span>
+          <h3 class="mt-4 text-base font-bold text-ink">1. Pick a service</h3>
+          <p class="mt-1.5 text-sm leading-relaxed text-slate-500">Browse 1,248 services across 16 platforms and compare quality tiers side by side.</p>
+        </div>
+        <div class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
+          <span class="grid h-11 w-11 place-items-center rounded-xl bg-blue-50 text-brand"><i class="fa-solid fa-link"></i></span>
+          <h3 class="mt-4 text-base font-bold text-ink">2. Paste your link</h3>
+          <p class="mt-1.5 text-sm leading-relaxed text-slate-500">No password required. Paste the public profile, post or video link you want to grow.</p>
+        </div>
+        <div class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
+          <span class="grid h-11 w-11 place-items-center rounded-xl bg-blue-50 text-brand"><i class="fa-solid fa-rocket"></i></span>
+          <h3 class="mt-4 text-base font-bold text-ink">3. Watch it deliver</h3>
+          <p class="mt-1.5 text-sm leading-relaxed text-slate-500">Orders start in minutes and the dashboard shows live status for every link.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== reviews ============================= -->
+  <section id="reviews" class="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+    <div class="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <span class="text-[11px] font-bold uppercase tracking-[0.18em] text-brand">Reviews</span>
+        <h2 class="mt-2 text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">Creators who moved first</h2>
+      </div>
+      <div class="flex items-center gap-2 rounded-full border border-slate-200 px-4 py-2 text-sm">
+        <span class="flex gap-0.5 text-amber-400"><i class="fa-solid fa-star text-xs"></i><i class="fa-solid fa-star text-xs"></i><i class="fa-solid fa-star text-xs"></i><i class="fa-solid fa-star text-xs"></i><i class="fa-solid fa-star text-xs"></i></span>
+        <span class="font-semibold text-ink">4.9</span><span class="text-slate-400">from 12,480 reviews</span>
+      </div>
+    </div>
+    <div id="reviewGrid" class="mt-8 grid gap-4 md:grid-cols-3"></div>
+  </section>
+
+  <!-- ================================ faq =============================== -->
+  <section id="faq" class="bg-surface py-16 lg:py-24">
+    <div class="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
+      <div class="text-center">
+        <span class="text-[11px] font-bold uppercase tracking-[0.18em] text-brand">FAQ</span>
+        <h2 class="mt-2 text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">Questions, answered</h2>
+      </div>
+      <div id="faqList" class="mt-8 space-y-3"></div>
+    </div>
+  </section>
+
+  <!-- ============================== footer ============================== -->
+  <footer class="border-t border-slate-100 bg-white">
+    <div class="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+      <div class="flex flex-wrap items-start justify-between gap-8">
+        <div class="max-w-xs">
+          <a href="index.html" class="flex items-center gap-2.5">
+            <span class="grid h-10 w-10 place-items-center rounded-xl bg-brand text-lg font-extrabold text-white">M</span>
+            <span class="text-lg font-extrabold tracking-tight text-ink" data-brand>MSTAR Panel</span>
+          </a>
+          <p class="mt-3 text-sm leading-relaxed text-slate-500">Social media growth services with instant delivery and transparent pricing.</p>
+        </div>
+        <div class="grid grid-cols-2 gap-10 text-sm sm:grid-cols-3">
+          <div>
+            <div class="text-xs font-bold uppercase tracking-wide text-slate-400">Product</div>
+            <ul class="mt-3 space-y-2 text-slate-500">
+              <li><a class="hover:text-brand" href="#services">Services</a></li>
+              <li><a class="hover:text-brand" href="service.html?platform=instagram&service=followers">Buy Instagram</a></li>
+              <li><a class="hover:text-brand" href="service.html?platform=tiktok&service=views">Buy TikTok</a></li>
+            </ul>
+          </div>
+          <div>
+            <div class="text-xs font-bold uppercase tracking-wide text-slate-400">Company</div>
+            <ul class="mt-3 space-y-2 text-slate-500">
+              <li><a class="hover:text-brand" href="#reviews">Reviews</a></li>
+              <li><a class="hover:text-brand" href="#faq">FAQ</a></li>
+              <li><a class="hover:text-brand" href="#" data-demo="Terms are not part of this prototype.">Terms</a></li>
+            </ul>
+          </div>
+          <div>
+            <div class="text-xs font-bold uppercase tracking-wide text-slate-400">Account</div>
+            <ul class="mt-3 space-y-2 text-slate-500">
+              <li><a class="hover:text-brand" href="auth.html?mode=login">Log in</a></li>
+              <li><a class="hover:text-brand" href="auth.html?mode=signup">Sign up</a></li>
+              <li><a class="hover:text-brand" href="#" data-demo="Support chat is mocked.">Support</a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-6 text-xs text-slate-400">
+        <span>&copy; 2026 <span data-brand>MSTAR Panel</span>. Prototype with mock data.</span>
+        <span class="flex items-center gap-1.5"><span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>All systems operational</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

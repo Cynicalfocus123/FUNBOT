@@ -56,4 +56,10 @@ class Settings(BaseSettings):
     #: When set, operator endpoints require ``X-Admin-Key``.
     admin_api_key: str | None = None
 
+    # Authentication ----------------------------------------------------------
+    #: Browser session lifetime in hours; also used as the cookie ``Max-Age``.
+    session_ttl_hours: int = Field(default=168, ge=1)
+    #: Send the session cookie with the ``Secure`` flag (enable behind HTTPS).
+    cookie_secure: bool = False
+
     log_level: str = "INFO"

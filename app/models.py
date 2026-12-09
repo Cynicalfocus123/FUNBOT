@@ -6,6 +6,7 @@ in SQLite as plain text.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Mapping
@@ -39,6 +40,8 @@ class OrderStatus(str, Enum):
     IN_PROGRESS = "in_progress"
     AWAITING = "awaiting"          # handed to an external provider, no result yet
     COMPLETED = "completed"
+    PARTIAL = "partial"            # some of the ordered quantity was delivered
+    REFUNDED = "refunded"          # charge returned to the buyer's wallet
     FAILED = "failed"
     CANCELLED = "cancelled"
     DEAD_LETTER = "dead_letter"    # exhausted retries, needs a human
@@ -55,6 +58,26 @@ class EventKind(str, Enum):
     CANCELLED = "cancelled"
     LEASE_EXPIRED = "lease_expired"
     MANUAL_NOTE = "manual_note"
+
+
+class Role(str, Enum):
+    CUSTOMER = "customer"
+    RESELLER = "reseller"
+    ADMIN = "admin"
+
+
+class UserStatus(str, Enum):
+    ACTIVE = "active"
+    BANNED = "banned"
+
+
+class WalletKind(str, Enum):
+    DEPOSIT = "deposit"
+    ORDER_CHARGE = "order_charge"
+    REFUND = "refund"
+    ADMIN_CREDIT = "admin_credit"
+    ADMIN_DEBIT = "admin_debit"
+    REFERRAL_COMMISSION = "referral_commission"
 
 
 @dataclass(slots=True)
@@ -176,6 +199,77 @@ class Order:
         )
 
 
+@dataclass(slots=True)
+class User:
+    """A panel account.
+
+    ``password_hash`` is intentionally absent: it stays inside the persistence
+    layer so it cannot leak through an API response built from this dataclass.
+    """
+
+    id: int
+    public_id: str
+    username: str
+    email: str
+    role: Role
+    status: UserStatus
+    balance_cents: int
+    referral_code: str | None
+    referred_by: int | None
+    created_at: str
+    updated_at: str
+    last_login_at: str | None
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any]) -> "User":
+        return cls(
+            id=row["id"],
+            public_id=row["public_id"],
+            username=row["username"],
+            email=row["email"],
+            role=Role(row["role"]),
+            status=UserStatus(row["status"]),
+            balance_cents=row["balance_cents"],
+            referral_code=row["referral_code"],
+            referred_by=row["referred_by"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+            last_login_at=row["last_login_at"],
+        )
+
+
+@dataclass(slots=True)
+class WalletTransaction:
+    """One immutable journal entry for a wallet balance change.
+
+    ``amount_cents`` is signed: positive is money in, negative is money out.
+    """
+
+    id: int
+    user_id: int
+    kind: WalletKind
+    amount_cents: int
+    balance_after_cents: int
+    order_id: int | None
+    note: str | None
+    created_by: int | None
+    created_at: str
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any]) -> "WalletTransaction":
+        return cls(
+            id=row["id"],
+            user_id=row["user_id"],
+            kind=WalletKind(row["kind"]),
+            amount_cents=row["amount_cents"],
+            balance_after_cents=row["balance_after_cents"],
+            order_id=row["order_id"],
+            note=row["note"],
+            created_by=row["created_by"],
+            created_at=row["created_at"],
+        )
+
+
 # --------------------------------------------------------------------------- #
 # API schemas
 # --------------------------------------------------------------------------- #
@@ -260,3 +354,94 @@ class ServiceView(BaseModel):
             max_quantity=service.max_quantity,
             price_per_1000_cents=service.price_per_1000_cents,
         )
+
+
+# --------------------------------------------------------------------------- #
+# Auth schemas
+# --------------------------------------------------------------------------- #
+
+_EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class SignupRequest(BaseModel):
+    """Body of ``POST /auth/signup``."""
+
+    username: str = Field(min_length=3, max_length=20, pattern=r"^[A-Za-z0-9_]+$")
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=8)
+    accept_terms: bool
+    referral_code: str | None = Field(default=None, max_length=32)
+
+    @field_validator("username", "email", mode="before")
+    @classmethod
+    def _strip(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("referral_code", mode="before")
+    @classmethod
+    def _clean_referral_code(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value
+
+    @field_validator("email")
+    @classmethod
+    def _valid_email(cls, value: str) -> str:
+        if not _EMAIL_PATTERN.match(value):
+            raise ValueError("invalid email address")
+        return value
+
+    @field_validator("accept_terms")
+    @classmethod
+    def _terms_accepted(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("you must accept the terms of service")
+        return value
+
+
+class LoginRequest(BaseModel):
+    """Body of ``POST /auth/login``."""
+
+    identity: str = Field(min_length=1, max_length=254, description="Username or email")
+    password: str = Field(min_length=1)
+
+    @field_validator("identity", mode="before")
+    @classmethod
+    def _strip(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+
+class UserView(BaseModel):
+    """Public representation of a user (``password_hash`` is never included)."""
+
+    id: str
+    username: str
+    email: str
+    role: str
+    status: str
+    balance_cents: int
+    referral_code: str | None
+    created_at: str
+    last_login_at: str | None
+
+    @classmethod
+    def from_user(cls, user: User) -> "UserView":
+        return cls(
+            id=user.public_id,
+            username=user.username,
+            email=user.email,
+            role=user.role.value,
+            status=user.status.value,
+            balance_cents=user.balance_cents,
+            referral_code=user.referral_code,
+            created_at=user.created_at,
+            last_login_at=user.last_login_at,
+        )
+
+
+class AuthResponse(BaseModel):
+    """Signup/login payload: the user plus the raw session token."""
+
+    user: UserView
+    token: str

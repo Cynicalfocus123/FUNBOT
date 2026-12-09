@@ -14,6 +14,9 @@ from typing import Any, AsyncIterator
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
 
+from .auth.deps import get_optional_user
+from .auth.routes import router as auth_router
+from .auth.throttle import LoginThrottle
 from .config import Settings
 from .db import Database
 from .models import (
@@ -21,6 +24,7 @@ from .models import (
     OrderStatus,
     OrderView,
     ResolvedTarget,
+    Role,
     Service,
     ServiceView,
     TargetKind,
@@ -53,6 +57,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.queue = queue
         app.state.resolver = resolver
         app.state.worker = worker
+        app.state.login_throttle = LoginThrottle()
 
         if settings.embed_worker:
             await worker.start()
@@ -69,9 +74,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
 
-    async def admin_guard(x_admin_key: str | None = Header(default=None)) -> None:
-        if settings.admin_api_key and x_admin_key != settings.admin_api_key:
-            raise HTTPException(status_code=401, detail="invalid admin key")
+    app.include_router(auth_router)
+
+    async def admin_guard(
+        request: Request,
+        x_admin_key: str | None = Header(default=None),
+    ) -> None:
+        """Allow either the legacy ``X-Admin-Key`` or an admin session."""
+        if settings.admin_api_key and x_admin_key == settings.admin_api_key:
+            return
+        if settings.admin_api_key is None:
+            # No key configured: keep the original open-operator behaviour.
+            return
+        user = await get_optional_user(request)
+        if user is not None and user.role is Role.ADMIN:
+            return
+        raise HTTPException(status_code=401, detail="admin authentication required")
 
     # -- health ------------------------------------------------------------
     @app.get("/healthz")

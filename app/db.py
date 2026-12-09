@@ -24,8 +24,6 @@ import aiosqlite
 
 from .util import iso, utc_now
 
-SCHEMA_VERSION = 1
-
 _DDL = """
 CREATE TABLE IF NOT EXISTS schema_version (
     version    INTEGER PRIMARY KEY,
@@ -114,6 +112,92 @@ CREATE TABLE IF NOT EXISTS execution_log (
 );
 CREATE INDEX IF NOT EXISTS ix_execution_log_at ON execution_log(at DESC);
 """
+
+# Version 2 introduces the account/billing vocabulary: users own orders, a
+# session is a hashed bearer token, and every balance change is journaled.
+# ``orders`` is extended with ADD COLUMN only so existing rows are untouched.
+_DDL_V2 = """
+CREATE TABLE IF NOT EXISTS users (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    public_id      TEXT NOT NULL UNIQUE,
+    username       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    email          TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash  TEXT NOT NULL,
+    role           TEXT NOT NULL DEFAULT 'customer'
+                   CHECK (role IN ('customer', 'reseller', 'admin')),
+    status         TEXT NOT NULL DEFAULT 'active'
+                   CHECK (status IN ('active', 'banned')),
+    balance_cents  INTEGER NOT NULL DEFAULT 0 CHECK (balance_cents >= 0),
+    referral_code  TEXT UNIQUE,
+    referred_by    INTEGER REFERENCES users(id),
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL,
+    last_login_at  TEXT
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    ip         TEXT,
+    user_agent TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_sessions_user ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS wallet_transactions (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id             INTEGER NOT NULL REFERENCES users(id),
+    kind                TEXT NOT NULL CHECK (kind IN ('deposit', 'order_charge', 'refund',
+                           'admin_credit', 'admin_debit', 'referral_commission')),
+    amount_cents        INTEGER NOT NULL,
+    balance_after_cents INTEGER NOT NULL,
+    order_id            INTEGER NULL REFERENCES orders(id),
+    note                TEXT,
+    created_by          INTEGER NULL REFERENCES users(id),
+    created_at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_wallet_transactions_user
+    ON wallet_transactions(user_id, id);
+
+CREATE TABLE IF NOT EXISTS deposit_requests (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER NOT NULL REFERENCES users(id),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    method       TEXT NOT NULL,
+    reference    TEXT,
+    status       TEXT NOT NULL DEFAULT 'pending'
+                 CHECK (status IN ('pending', 'approved', 'rejected')),
+    created_at   TEXT NOT NULL,
+    decided_at   TEXT,
+    decided_by   INTEGER NULL REFERENCES users(id),
+    note         TEXT
+);
+
+ALTER TABLE orders ADD COLUMN user_id INTEGER NULL REFERENCES users(id);
+ALTER TABLE orders ADD COLUMN charge_cents INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN refunded_cents INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN delivered_quantity INTEGER NULL;
+CREATE INDEX IF NOT EXISTS ix_orders_user ON orders(user_id, created_at);
+"""
+
+# Ordered (version, DDL) pairs. Never edit an entry once it has shipped: append
+# a new version instead so deployed databases can catch up step by step.
+_MIGRATIONS: list[tuple[int, str]] = [
+    (1, _DDL),
+    (2, _DDL_V2),
+]
+
+
+def _split_statements(script: str) -> list[str]:
+    """Split a DDL script into single statements.
+
+    ``executescript`` implicitly commits a pending transaction, which would
+    defeat the ``BEGIN IMMEDIATE`` wrapper, so migrations are executed one
+    statement at a time inside :meth:`Database.transaction`.
+    """
+    return [statement.strip() for statement in script.split(";") if statement.strip()]
+
 
 # Provider rows. ``manual`` is the default: orders wait for an operator. Any
 # other adapter must present legitimate fulfilment credentials.
@@ -212,15 +296,30 @@ class Database:
     async def migrate(self) -> None:
         """Create or upgrade the schema. Idempotent."""
         await self.connect()
-        await self.conn.executescript(_DDL)
-        row = await self.fetchone("SELECT MAX(version) AS v FROM schema_version")
-        current = row["v"] if row and row["v"] is not None else 0
-        if current < SCHEMA_VERSION:
-            await self.execute(
-                "INSERT OR IGNORE INTO schema_version (version, applied_at) VALUES (?, ?)",
-                (SCHEMA_VERSION, iso()),
-            )
+        current = await self._current_version()
+        for version, ddl in _MIGRATIONS:
+            if version <= current:
+                continue
+            async with self.transaction() as conn:
+                for statement in _split_statements(ddl):
+                    await conn.execute(statement)
+                await conn.execute(
+                    "INSERT OR IGNORE INTO schema_version (version, applied_at)"
+                    " VALUES (?, ?)",
+                    (version, iso()),
+                )
+            current = version
         await self._seed()
+
+    async def _current_version(self) -> int:
+        """Highest applied migration, or ``0`` on a database without a schema."""
+        table = await self.fetchone(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_version'"
+        )
+        if table is None:
+            return 0
+        row = await self.fetchone("SELECT MAX(version) AS v FROM schema_version")
+        return int(row["v"]) if row and row["v"] is not None else 0
 
     async def _seed(self) -> None:
         now = iso()

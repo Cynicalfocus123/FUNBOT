@@ -1,0 +1,447 @@
+"""Domain models and the shared vocabulary used across every module.
+
+Enumerations are ``str`` subclasses so they serialise cleanly to JSON and land
+in SQLite as plain text.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Mapping
+
+from pydantic import BaseModel, Field, field_validator
+
+
+class Platform(str, Enum):
+    INSTAGRAM = "instagram"
+    TIKTOK = "tiktok"
+    YOUTUBE = "youtube"
+    TWITTER = "twitter"
+    FACEBOOK = "facebook"
+
+
+class TargetKind(str, Enum):
+    """What a submitted link points at."""
+
+    PROFILE = "profile"
+    POST = "post"
+    VIDEO = "video"
+    CHANNEL = "channel"
+    GROUP = "group"
+    GROUP_POST = "group_post"
+    STORY = "story"
+    PLAYLIST = "playlist"
+
+
+class OrderStatus(str, Enum):
+    PENDING = "pending"
+    IN_PROGRESS = "in_progress"
+    AWAITING = "awaiting"          # handed to an external provider, no result yet
+    COMPLETED = "completed"
+    PARTIAL = "partial"            # some of the ordered quantity was delivered
+    REFUNDED = "refunded"          # charge returned to the buyer's wallet
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    DEAD_LETTER = "dead_letter"    # exhausted retries, needs a human
+
+
+class EventKind(str, Enum):
+    CREATED = "created"
+    CLAIMED = "claimed"
+    ATTEMPT_FAILED = "attempt_failed"
+    RETRY_SCHEDULED = "retry_scheduled"
+    PROVIDER_ACCEPTED = "provider_accepted"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    LEASE_EXPIRED = "lease_expired"
+    MANUAL_NOTE = "manual_note"
+
+
+class Role(str, Enum):
+    CUSTOMER = "customer"
+    RESELLER = "reseller"
+    ADMIN = "admin"
+
+
+class UserStatus(str, Enum):
+    ACTIVE = "active"
+    BANNED = "banned"
+
+
+class WalletKind(str, Enum):
+    DEPOSIT = "deposit"
+    ORDER_CHARGE = "order_charge"
+    REFUND = "refund"
+    ADMIN_CREDIT = "admin_credit"
+    ADMIN_DEBIT = "admin_debit"
+    REFERRAL_COMMISSION = "referral_commission"
+
+
+@dataclass(slots=True)
+class ResolvedTarget:
+    """Canonical description of a submitted link.
+
+    ``platform_id`` is the only field the delivery layer should rely on:
+    a username, a post id, a video id or a channel id, normalised for the
+    platform. ``canonical_url`` is a stable, shareable form of the link.
+    """
+
+    platform: Platform
+    kind: TargetKind
+    platform_id: str
+    canonical_url: str
+    raw_url: str
+    username: str | None = None
+    extra: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "platform": self.platform.value,
+            "kind": self.kind.value,
+            "platform_id": self.platform_id,
+            "canonical_url": self.canonical_url,
+            "raw_url": self.raw_url,
+            "username": self.username,
+            "extra": self.extra,
+        }
+
+
+@dataclass(slots=True)
+class Service:
+    """A sellable line item from the catalog."""
+
+    code: str
+    platform: Platform
+    target_kind: TargetKind
+    name: str
+    description: str
+    min_quantity: int
+    max_quantity: int
+    price_per_1000_cents: int
+    provider_code: str
+    enabled: bool = True
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any]) -> "Service":
+        return cls(
+            code=row["code"],
+            platform=Platform(row["platform"]),
+            target_kind=TargetKind(row["target_kind"]),
+            name=row["name"],
+            description=row["description"] or "",
+            min_quantity=row["min_quantity"],
+            max_quantity=row["max_quantity"],
+            price_per_1000_cents=row["price_per_1000_cents"],
+            provider_code=row["provider_code"],
+            enabled=bool(row["enabled"]),
+        )
+
+
+@dataclass(slots=True)
+class Order:
+    """A queued unit of work.
+
+    Mirrors the ``orders`` table one-to-one; ``from_row`` keeps the mapping in
+    exactly one place so schema drift shows up as a test failure.
+    """
+
+    id: int
+    public_id: str
+    platform: Platform
+    service_code: str
+    target_input: str
+    target_url: str
+    target_id: str
+    target_kind: TargetKind
+    quantity: int
+    status: OrderStatus
+    priority: int
+    attempts: int
+    max_attempts: int
+    next_attempt_at: str
+    locked_by: str | None
+    lease_expires_at: str | None
+    provider_ref: str | None
+    last_error: str | None
+    external_ref: str | None
+    created_at: str
+    updated_at: str
+    completed_at: str | None
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any]) -> "Order":
+        return cls(
+            id=row["id"],
+            public_id=row["public_id"],
+            platform=Platform(row["platform"]),
+            service_code=row["service_code"],
+            target_input=row["target_input"],
+            target_url=row["target_url"],
+            target_id=row["target_id"],
+            target_kind=TargetKind(row["target_kind"]),
+            quantity=row["quantity"],
+            status=OrderStatus(row["status"]),
+            priority=row["priority"],
+            attempts=row["attempts"],
+            max_attempts=row["max_attempts"],
+            next_attempt_at=row["next_attempt_at"],
+            locked_by=row["locked_by"],
+            lease_expires_at=row["lease_expires_at"],
+            provider_ref=row["provider_ref"],
+            last_error=row["last_error"],
+            external_ref=row["external_ref"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+            completed_at=row["completed_at"],
+        )
+
+
+@dataclass(slots=True)
+class User:
+    """A panel account.
+
+    ``password_hash`` is intentionally absent: it stays inside the persistence
+    layer so it cannot leak through an API response built from this dataclass.
+    """
+
+    id: int
+    public_id: str
+    username: str
+    email: str
+    role: Role
+    status: UserStatus
+    balance_cents: int
+    referral_code: str | None
+    referred_by: int | None
+    created_at: str
+    updated_at: str
+    last_login_at: str | None
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any]) -> "User":
+        return cls(
+            id=row["id"],
+            public_id=row["public_id"],
+            username=row["username"],
+            email=row["email"],
+            role=Role(row["role"]),
+            status=UserStatus(row["status"]),
+            balance_cents=row["balance_cents"],
+            referral_code=row["referral_code"],
+            referred_by=row["referred_by"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+            last_login_at=row["last_login_at"],
+        )
+
+
+@dataclass(slots=True)
+class WalletTransaction:
+    """One immutable journal entry for a wallet balance change.
+
+    ``amount_cents`` is signed: positive is money in, negative is money out.
+    """
+
+    id: int
+    user_id: int
+    kind: WalletKind
+    amount_cents: int
+    balance_after_cents: int
+    order_id: int | None
+    note: str | None
+    created_by: int | None
+    created_at: str
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any]) -> "WalletTransaction":
+        return cls(
+            id=row["id"],
+            user_id=row["user_id"],
+            kind=WalletKind(row["kind"]),
+            amount_cents=row["amount_cents"],
+            balance_after_cents=row["balance_after_cents"],
+            order_id=row["order_id"],
+            note=row["note"],
+            created_by=row["created_by"],
+            created_at=row["created_at"],
+        )
+
+
+# --------------------------------------------------------------------------- #
+# API schemas
+# --------------------------------------------------------------------------- #
+
+
+class OrderCreate(BaseModel):
+    """Body of ``POST /orders``."""
+
+    service_code: str = Field(min_length=1, max_length=64)
+    target: str = Field(min_length=3, max_length=2048, description="Profile, post or video link")
+    quantity: int = Field(ge=1, le=1_000_000)
+    external_ref: str | None = Field(default=None, max_length=128)
+
+    @field_validator("target")
+    @classmethod
+    def _strip_target(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("target must not be blank")
+        return value
+
+
+class OrderView(BaseModel):
+    """Public representation of an order (no internal locking fields)."""
+
+    id: str
+    platform: str
+    service_code: str
+    target: str
+    target_id: str
+    target_kind: str
+    quantity: int
+    status: str
+    attempts: int
+    provider_ref: str | None
+    last_error: str | None
+    external_ref: str | None
+    created_at: str
+    updated_at: str
+    completed_at: str | None
+
+    @classmethod
+    def from_order(cls, order: Order) -> "OrderView":
+        return cls(
+            id=order.public_id,
+            platform=order.platform.value,
+            service_code=order.service_code,
+            target=order.target_url,
+            target_id=order.target_id,
+            target_kind=order.target_kind.value,
+            quantity=order.quantity,
+            status=order.status.value,
+            attempts=order.attempts,
+            provider_ref=order.provider_ref,
+            last_error=order.last_error,
+            external_ref=order.external_ref,
+            created_at=order.created_at,
+            updated_at=order.updated_at,
+            completed_at=order.completed_at,
+        )
+
+
+class ServiceView(BaseModel):
+    code: str
+    platform: str
+    target_kind: str
+    name: str
+    description: str
+    min_quantity: int
+    max_quantity: int
+    price_per_1000_cents: int
+
+    @classmethod
+    def from_service(cls, service: Service) -> "ServiceView":
+        return cls(
+            code=service.code,
+            platform=service.platform.value,
+            target_kind=service.target_kind.value,
+            name=service.name,
+            description=service.description,
+            min_quantity=service.min_quantity,
+            max_quantity=service.max_quantity,
+            price_per_1000_cents=service.price_per_1000_cents,
+        )
+
+
+# --------------------------------------------------------------------------- #
+# Auth schemas
+# --------------------------------------------------------------------------- #
+
+_EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class SignupRequest(BaseModel):
+    """Body of ``POST /auth/signup``."""
+
+    username: str = Field(min_length=3, max_length=20, pattern=r"^[A-Za-z0-9_]+$")
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=8)
+    accept_terms: bool
+    referral_code: str | None = Field(default=None, max_length=32)
+
+    @field_validator("username", "email", mode="before")
+    @classmethod
+    def _strip(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("referral_code", mode="before")
+    @classmethod
+    def _clean_referral_code(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value
+
+    @field_validator("email")
+    @classmethod
+    def _valid_email(cls, value: str) -> str:
+        if not _EMAIL_PATTERN.match(value):
+            raise ValueError("invalid email address")
+        return value
+
+    @field_validator("accept_terms")
+    @classmethod
+    def _terms_accepted(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("you must accept the terms of service")
+        return value
+
+
+class LoginRequest(BaseModel):
+    """Body of ``POST /auth/login``."""
+
+    identity: str = Field(min_length=1, max_length=254, description="Username or email")
+    password: str = Field(min_length=1)
+
+    @field_validator("identity", mode="before")
+    @classmethod
+    def _strip(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+
+class UserView(BaseModel):
+    """Public representation of a user (``password_hash`` is never included)."""
+
+    id: str
+    username: str
+    email: str
+    role: str
+    status: str
+    balance_cents: int
+    referral_code: str | None
+    created_at: str
+    last_login_at: str | None
+
+    @classmethod
+    def from_user(cls, user: User) -> "UserView":
+        return cls(
+            id=user.public_id,
+            username=user.username,
+            email=user.email,
+            role=user.role.value,
+            status=user.status.value,
+            balance_cents=user.balance_cents,
+            referral_code=user.referral_code,
+            created_at=user.created_at,
+            last_login_at=user.last_login_at,
+        )
+
+
+class AuthResponse(BaseModel):
+    """Signup/login payload: the user plus the raw session token."""
+
+    user: UserView
+    token: str
