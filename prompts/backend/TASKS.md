@@ -52,6 +52,7 @@ Each prompt file is self-contained (hard rules + context + task + "report back" 
 
 - [ ] **14** Serve the site from FastAPI + real login/sign-up/wallet — `14-frontend-auth-wallet.md`
 - [ ] **15** Real services, New Order and Orders pages — `15-frontend-orders.md`
+- [ ] **19** Buy page: select service, link, quantity (replaces fixed packages) — `19-buy-page-form.md` (do after bundle 6, before bundle 7)
 - [ ] **18** API dashboard backend: per-key usage stats, docs, connection test — `18-api-dashboard-backend.md` (done first in bundle 7)
 - [ ] **16** Admin panel pages — `16-frontend-admin.md`
 - [ ] **17** Support, Affiliate and API pages for customers — `17-frontend-support-affiliate-api.md`
