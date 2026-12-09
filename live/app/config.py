@@ -76,4 +76,14 @@ class Settings(BaseSettings):
     #: Largest accepted attachment, in bytes (2 MB).
     ticket_max_attachment_bytes: int = Field(default=2 * 1024 * 1024, ge=1024)
 
+    # Rate limiting -----------------------------------------------------------
+    #: Reseller API quota per API key, per minute (in memory, per process).
+    rate_api_per_min: int = Field(default=120, ge=1)
+    #: Quota for unauthenticated public routes, per client IP, per minute.
+    rate_public_per_min: int = Field(default=60, ge=1)
+    #: Quota for ``/auth/*``, per client IP, per minute.
+    rate_auth_per_min: int = Field(default=10, ge=1)
+    #: Honour ``X-Forwarded-For``: enable only behind a reverse proxy you control.
+    trust_proxy_headers: bool = False
+
     log_level: str = "INFO"

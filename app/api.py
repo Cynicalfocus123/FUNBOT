@@ -15,6 +15,9 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, sta
 from fastapi.responses import JSONResponse
 
 from .admin.routes import router as admin_router
+from .analytics.routes import router as analytics_router
+from .apikeys.reseller import router as api_v2_router
+from .apikeys.routes import router as api_keys_router
 from .auth.deps import get_current_user, get_optional_user, require_admin_access
 from .auth.routes import router as auth_router
 from .auth.throttle import LoginThrottle
@@ -22,25 +25,22 @@ from .config import Settings
 from .db import Database
 from .me import router as me_router
 from .models import (
-    Order,
     OrderCreate,
     OrderStatus,
     OrderView,
-    ResolvedTarget,
     Role,
     Service,
     ServiceView,
-    TargetKind,
     User,
-    WalletKind,
 )
+from .orders_service import place_order
 from .providers.registry import AdapterRegistry
 from .pricing import quote
 from .queue_manager import QueueManager
+from .ratelimit import RateLimiter, client_ip
 from .tickets.routes import admin_router as tickets_admin_router
 from .tickets.routes import router as tickets_router
-from .urlresolver import UnresolvableTarget, UrlResolver
-from .wallet import InsufficientFunds, apply as wallet_apply
+from .urlresolver import UrlResolver
 from .worker import WorkerPool
 
 log = logging.getLogger("panel.api")
@@ -83,12 +83,52 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version="1.0.0",
         lifespan=lifespan,
     )
+    #: Token buckets survive for the lifetime of the process (see app/ratelimit.py).
+    app.state.ratelimit = RateLimiter()
+
+    def _rate_scope(path: str) -> tuple[str, int] | None:
+        """Which token bucket a path belongs to (``None`` = not limited here)."""
+        if path.startswith("/auth/"):
+            return "auth", settings.rate_auth_per_min
+        if path.startswith("/api/v2"):
+            # The reseller API is limited per API key inside the endpoint, where
+            # the key is known.
+            return None
+        if path in {"/healthz", "/services"} or path.startswith("/services/"):
+            return "public", settings.rate_public_per_min
+        if path.startswith("/orders/") and path.endswith("/events"):
+            return "public", settings.rate_public_per_min
+        if path.startswith("/tickets/attachments/"):
+            return "public", settings.rate_public_per_min
+        return None
+
+    @app.middleware("http")
+    async def rate_limit_middleware(request: Request, call_next):
+        """Per-IP limits for the unauthenticated surface and ``/auth/*``."""
+        scope = _rate_scope(request.url.path)
+        if scope is not None:
+            name, per_min = scope
+            limiter: RateLimiter = request.app.state.ratelimit
+            allowed, retry_after = limiter.hit(
+                f"{name}:{client_ip(request, trust_proxy=settings.trust_proxy_headers)}",
+                per_min=per_min,
+            )
+            if not allowed:
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "rate limit exceeded"},
+                    headers={"Retry-After": str(retry_after)},
+                )
+        return await call_next(request)
 
     app.include_router(auth_router)
     app.include_router(me_router)
+    app.include_router(api_keys_router)
     app.include_router(tickets_router)
     app.include_router(admin_router)
+    app.include_router(analytics_router)
     app.include_router(tickets_admin_router)
+    app.include_router(api_v2_router)
 
     async def admin_guard(
         request: Request,
@@ -222,111 +262,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
         user: User = Depends(get_current_user),
     ) -> Any:
-        db: Database = request.app.state.db
-        queue: QueueManager = request.app.state.queue
-        resolver: UrlResolver = request.app.state.resolver
-
-        row = await db.get_service(payload.service_code)
-        if row is None:
-            raise HTTPException(status_code=404, detail="unknown service_code")
-        if not row["enabled"]:
-            raise HTTPException(status_code=409, detail="service is disabled")
-        service = Service.from_row(row)
-
-        if not service.min_quantity <= payload.quantity <= service.max_quantity:
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    f"quantity must be between {service.min_quantity} "
-                    f"and {service.max_quantity} for {service.code}"
-                ),
-            )
-
-        try:
-            target: ResolvedTarget = await resolver.resolve(payload.target)
-        except UnresolvableTarget as exc:
-            raise HTTPException(status_code=422, detail=f"invalid target: {exc}") from exc
-
-        if target.kind is not service.target_kind:
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    f"{service.code} expects a {service.target_kind.value} link, "
-                    f"got {target.kind.value}"
-                ),
-            )
-
-        drip = payload.drip_feed
-        if drip is not None:
-            if not service.drip_feed_allowed:
-                raise HTTPException(
-                    status_code=422,
-                    detail=f"drip feed is not available for {service.code}",
-                )
-            if payload.quantity < service.min_quantity * drip.runs:
-                raise HTTPException(
-                    status_code=422,
-                    detail=(
-                        f"drip feed needs at least {service.min_quantity} units per run "
-                        f"({service.min_quantity * drip.runs} total for {drip.runs} runs)"
-                    ),
-                )
-
-        rules = await db.list_price_rules()
-        pricing = quote(service, payload.quantity, user.role, rules=rules)
-        key = idempotency_key or payload.external_ref
-        charge = pricing.charge_cents
-        try:
-            async with db.transaction() as conn:
-                existing = None
-                if key:
-                    async with conn.execute(
-                        "SELECT * FROM orders WHERE idempotency_key = ?", (key,)
-                    ) as cur:
-                        existing = await cur.fetchone()
-                if existing is not None:
-                    if existing["user_id"] != user.id:
-                        raise HTTPException(
-                            status_code=409,
-                            detail="idempotency key is already in use",
-                        )
-                    order = Order.from_row(existing)
-                    created = False
-                else:
-                    order, created = await queue.enqueue_charged(
-                        conn,
-                        user_id=user.id,
-                        charge_cents=charge,
-                        cost_cents=pricing.cost_cents,
-                        service=service,
-                        target=target,
-                        quantity=payload.quantity,
-                        external_ref=payload.external_ref,
-                        idempotency_key=key,
-                        drip_runs=drip.runs if drip is not None else None,
-                        drip_interval_minutes=(
-                            drip.interval_minutes if drip is not None else None
-                        ),
-                    )
-                    if charge > 0:
-                        # Same transaction: a failed charge rolls the insert back.
-                        await wallet_apply(
-                            conn,
-                            user.id,
-                            -charge,
-                            WalletKind.ORDER_CHARGE,
-                            order_id=order.id,
-                            note=f"order charge: {service.code}",
-                        )
-        except InsufficientFunds as exc:
-            raise HTTPException(
-                status_code=402,
-                detail=(
-                    f"insufficient balance: {exc.balance_cents} cents available, "
-                    f"order costs {charge} cents"
-                ),
-            ) from exc
-
+        order, created = await place_order(
+            request, user, payload, idempotency_key=idempotency_key
+        )
         view = OrderView.from_order(order)
         return JSONResponse(
             status_code=status.HTTP_202_ACCEPTED if created else status.HTTP_200_OK,

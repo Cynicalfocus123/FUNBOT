@@ -49,3 +49,16 @@ def compute_backoff(attempt: int, base: float, cap: float) -> float:
 def next_attempt_at(attempt: int, base: float, cap: float) -> str:
     """Timestamp string for the next retry, ready to store in SQLite."""
     return iso(utc_now() + timedelta(seconds=compute_backoff(attempt, base, cap)))
+
+
+def cents_to_decimal(cents: int) -> str:
+    """Render integer cents as a decimal string with exactly two places.
+
+    Display only: money is stored and computed as integer cents everywhere else.
+    A negative amount keeps its sign (``-5`` becomes ``"-0.05"``) without ever
+    touching a float.
+    """
+    value = int(cents)
+    sign = "-" if value < 0 else ""
+    value = abs(value)
+    return f"{sign}{value // 100}.{value % 100:02d}"

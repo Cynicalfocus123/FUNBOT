@@ -902,3 +902,17 @@ class CannedResponsePatchRequest(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=120)
     body: str | None = Field(default=None, min_length=1, max_length=5000)
     enabled: bool | None = None
+
+
+# --------------------------------------------------------------------------- #
+# API key request schemas (task 10)
+# --------------------------------------------------------------------------- #
+class ApiKeyCreateRequest(BaseModel):
+    """Body of ``POST /me/api-keys``. The key itself is generated server-side."""
+
+    name: str = Field(min_length=1, max_length=100)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _clean_name(cls, value: Any) -> Any:
+        return _strip_text(value)

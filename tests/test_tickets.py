@@ -662,7 +662,7 @@ class TicketApiTests(unittest.TestCase):
 
     # -- 1/2. schema --------------------------------------------------------
     def test_migration_v6_schema(self) -> None:
-        self.assertEqual([version for version, _ in _MIGRATIONS][-1], 6)
+        self.assertIn(6, [version for version, _ in _MIGRATIONS])
 
         def columns(table: str) -> set[str]:
             return {row["name"] for row in self.rows(f"PRAGMA table_info({table})")}
@@ -737,7 +737,7 @@ class TicketApiTests(unittest.TestCase):
             try:
                 await db.migrate()
                 row = await db.fetchone("SELECT COUNT(*) AS n FROM schema_version")
-                self.assertEqual(int(row["n"]), 6)
+                self.assertEqual(int(row["n"]), len(_MIGRATIONS))
             finally:
                 await db.close()
 

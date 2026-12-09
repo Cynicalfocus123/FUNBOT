@@ -345,6 +345,39 @@ CREATE TABLE IF NOT EXISTS canned_responses (
 );
 """
 
+# Version 7 indexes the analytics/reporting paths. Reports filter and group by
+# ``created_at`` and count by ``status``; every index here is additive and does
+# not change any existing row or constraint.
+_DDL_V7 = """
+CREATE INDEX IF NOT EXISTS ix_orders_created_at ON orders(created_at);
+CREATE INDEX IF NOT EXISTS ix_orders_status_created ON orders(status, created_at);
+CREATE INDEX IF NOT EXISTS ix_orders_status_updated ON orders(status, updated_at);
+CREATE INDEX IF NOT EXISTS ix_users_created_at ON users(created_at);
+CREATE INDEX IF NOT EXISTS ix_deposit_requests_status_decided
+    ON deposit_requests(status, decided_at);
+CREATE INDEX IF NOT EXISTS ix_wallet_transactions_created
+    ON wallet_transactions(created_at);
+CREATE INDEX IF NOT EXISTS ix_refill_requests_status ON refill_requests(status, id);
+"""
+
+# Version 8 stores customer API keys. Only a SHA-256 hash is kept; ``prefix`` is
+# the first eight characters shown in the UI so a key can be identified without
+# ever displaying it again.
+_DDL_V8 = """
+CREATE TABLE IF NOT EXISTS api_keys (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER NOT NULL REFERENCES users(id),
+    prefix       TEXT NOT NULL,
+    key_hash     TEXT NOT NULL UNIQUE,
+    name         TEXT,
+    created_at   TEXT NOT NULL,
+    last_used_at TEXT,
+    revoked_at   TEXT
+);
+
+CREATE INDEX IF NOT EXISTS ix_api_keys_user ON api_keys(user_id, id);
+"""
+
 # Ordered (version, DDL) pairs. Never edit an entry once it has shipped: append
 # a new version instead so deployed databases can catch up step by step.
 _MIGRATIONS: list[tuple[int, str]] = [
@@ -354,6 +387,8 @@ _MIGRATIONS: list[tuple[int, str]] = [
     (4, _DDL_V4),
     (5, _DDL_V5),
     (6, _DDL_V6),
+    (7, _DDL_V7),
+    (8, _DDL_V8),
 ]
 
 
