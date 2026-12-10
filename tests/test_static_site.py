@@ -72,6 +72,47 @@ class StaticSiteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertIsInstance(response.json(), list)
 
+    def test_buy_page_builds_the_order_from_a_service_link_and_quantity(self) -> None:
+        response = self.client.get("/service.html")
+        self.assertEqual(response.status_code, 200, response.text)
+        html = response.text
+
+        # The order card offers the dashboard's fields: platform, category,
+        # service, link, average completion time, quantity and charge.
+        for label in ("Platform", "Category", "Service", "Link", "Average completion time", "Quantity", "Charge"):
+            with self.subTest(label=label):
+                self.assertIn(label, html)
+        for element_id in (
+            "buyPlatform",
+            "buyCategoryButton",
+            "buyCategoryList",
+            "buyServiceButton",
+            "buyServiceList",
+            "buyLink",
+            "buyQuantity",
+            "buyCharge",
+            "buyNow",
+        ):
+            with self.subTest(id=element_id):
+                self.assertIn(f'id="{element_id}"', html)
+
+        # Field order: platform + category, service, link, quantity, charge.
+        order = [
+            html.index('id="buyPlatform"'),
+            html.index('id="buyCategoryButton"'),
+            html.index('id="buyServiceButton"'),
+            html.index('id="buyLink"'),
+            html.index('id="buyQuantity"'),
+            html.index('id="buyCharge"'),
+            html.index('id="buyNow"'),
+        ]
+        self.assertEqual(order, sorted(order))
+
+        # The fixed packages, the quality tabs and their modal are gone.
+        for removed in ('id="packages"', 'id="tierTabs"', 'id="tierModal"', "data-open-tiers"):
+            with self.subTest(removed=removed):
+                self.assertNotIn(removed, html)
+
 
 if __name__ == "__main__":
     unittest.main()

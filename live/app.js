@@ -216,14 +216,6 @@ function matchType(service, term) {
   return terms.some((needle) => haystack.includes(needle));
 }
 
-function familyFor(service) {
-  return CATALOG.filter((s) =>
-    s.platform === service.platform &&
-    s.target_kind === service.target_kind &&
-    (s.action || "") === (service.action || "")
-  );
-}
-
 /* --------------------------------------------------------------------- UI */
 function toast(message, type) {
   let host = $("toastHost");
@@ -380,261 +372,678 @@ function renderPublicAuthArea() {
 }
 
 /* ================================================================= SERVICE */
-const QUANTITY_PRESETS = [100, 500, 1000, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000];
+// Link examples for the Link placeholder. The live catalog decides which
+// platforms appear; these only show the shape of the URL we expect.
+const LINK_PLACEHOLDERS = {
+  instagram: "https://www.instagram.com/yourprofile",
+  tiktok: "https://www.tiktok.com/@yourprofile",
+  youtube: "https://www.youtube.com/@yourchannel",
+  twitter: "https://x.com/yourhandle",
+  facebook: "https://www.facebook.com/yourpage",
+  spotify: "https://open.spotify.com/artist/yourartist",
+  reddit: "https://www.reddit.com/r/yoursubreddit/",
+  linkedin: "https://www.linkedin.com/in/yourprofile",
+  telegram: "https://t.me/yourchannel",
+  discord: "https://discord.gg/yourinvite",
+  snapchat: "https://www.snapchat.com/add/yourprofile",
+  whatsapp: "https://wa.me/yournumber",
+  tumblr: "https://yourblog.tumblr.com/",
+  quora: "https://www.quora.com/profile/your-name",
+  twitch: "https://www.twitch.tv/yourchannel",
+  kick: "https://kick.com/yourchannel"
+};
 
-function quantityOptions(service) {
-  const min = Number(service.min_quantity);
-  const max = Number(service.max_quantity);
-  const values = [min].concat(QUANTITY_PRESETS).concat([max])
-    .filter((n) => Number.isFinite(n) && n >= min && n <= max);
-  return Array.from(new Set(values)).sort((a, b) => a - b).slice(0, 8);
+function linkPlaceholder(platformId) {
+  return LINK_PLACEHOLDERS[platformId] || "https://example.com/your-link";
 }
 
+let buyPageAbort = null;
+// { signature, key }: a retry of the same service + link + quantity reuses its
+// key, so a double click or a lost reply can never place the order twice.
+let buySubmitKey = null;
+let buySubmitting = false;
+let buyQuoteTimer = null;
+
+/* Buy page: choose a platform, category and service, paste a link, type any
+   quantity, see the charge and buy. */
 async function initServicePage() {
-  const params = new URLSearchParams(location.search);
-  await Promise.all([loadCatalog().catch(() => []), loadSession()]);
+  if (buyPageAbort) buyPageAbort.abort();
+  buyPageAbort = new AbortController();
+  const signal = buyPageAbort.signal;
 
-  const requested = params.get("service") || params.get("code") || "";
-  let matched = requested ? CATALOG.find((s) => s.code === requested) : null;
-  const platformId = params.get("platform") || (matched ? matched.platform : "instagram");
-  let candidates = CATALOG.filter((s) => s.platform === platformId);
-  if (!candidates.length) candidates = CATALOG.slice();
+  const statusBox = $("buyCatalogStatus");
+  const statusMessage = $("buyCatalogMessage");
+  const statusRetry = $("buyCatalogRetry");
+  if (statusBox) statusBox.classList.add("hidden");
+  if (statusRetry) statusRetry.classList.add("hidden");
 
-  if (!matched && requested) {
-    matched = candidates.find((s) => matchType(s, requested));
+  await loadSession();
+  renderAuthShortcut();
+
+  let catalogError = null;
+  try {
+    await loadCatalog();
+  } catch (err) {
+    catalogError = err;
   }
-  if (!matched) matched = candidates[0];
 
-  if (!matched) {
-    const title = $("svcTitle");
-    if (title) title.textContent = "Service unavailable";
-    const desc = $("svcDesc");
-    if (desc) desc.textContent = "The catalog is temporarily unavailable. Please try again shortly.";
+  function showCatalogStatus(message, retry) {
+    if (statusMessage) statusMessage.textContent = message;
+    if (statusRetry) {
+      statusRetry.classList.toggle("hidden", !retry);
+      if (retry) {
+        statusRetry.addEventListener("click", () => { initServicePage(); }, { signal });
+      }
+    }
+    if (statusBox) statusBox.classList.remove("hidden");
+  }
+
+  function disableBuyForm() {
+    ["buyPlatform", "buyCategoryButton", "buyServiceButton", "buyLink", "buyQuantity", "buyNow"].forEach((id) => {
+      const node = $(id);
+      if (node) node.disabled = true;
+    });
+    const details = $("buyServiceDetails");
+    if (details) {
+      details.innerHTML = "";
+      details.classList.add("hidden");
+      details.classList.remove("grid");
+    }
+    if ($("buyQuantityHint")) $("buyQuantityHint").textContent = "";
+    if ($("buyAvgTime")) $("buyAvgTime").textContent = "—";
+  }
+
+  if (catalogError) {
+    disableBuyForm();
+    showCatalogStatus("We could not load the service catalog. " + errorText(catalogError), true);
+    return;
+  }
+  if (!CATALOG.length) {
+    disableBuyForm();
+    showCatalogStatus("No services available yet", false);
     return;
   }
 
-  const family = familyFor(matched);
-  const state = { service: matched, qty: quantityOptions(matched)[0] };
-  const requestedQty = Number(params.get("qty"));
-  const requestedOptions = quantityOptions(matched);
-  if (Number.isFinite(requestedQty) && requestedOptions.includes(requestedQty)) {
-    state.qty = requestedQty;
+  const params = new URLSearchParams(location.search);
+  const platformSelect = $("buyPlatform");
+  const categoryButton = $("buyCategoryButton");
+  const categoryLabel = $("buyCategoryLabel");
+  const categoryPanel = $("buyCategoryPanel");
+  const categorySearch = $("buyCategorySearch");
+  const categoryList = $("buyCategoryList");
+  const serviceButton = $("buyServiceButton");
+  const serviceLabel = $("buyServiceLabel");
+  const servicePanel = $("buyServicePanel");
+  const serviceSearch = $("buyServiceSearch");
+  const serviceList = $("buyServiceList");
+  const serviceDetails = $("buyServiceDetails");
+  const linkInput = $("buyLink");
+  const linkError = $("buyLinkError");
+  const avgTimeBox = $("buyAvgTime");
+  const quantityInput = $("buyQuantity");
+  const quantityHint = $("buyQuantityHint");
+  const quantityError = $("buyQuantityError");
+  const chargeBox = $("buyCharge");
+  const unitBox = $("buyUnit");
+  const quoteError = $("buyQuoteError");
+  const formError = $("buyError");
+  const buyButton = $("buyNow");
+
+  const state = {
+    platform: "",
+    categoryId: "",
+    service: null,
+    quote: null,
+    quoteError: null,
+    quoteSequence: 0,
+    quantityTouched: false,
+    linkTouched: false
+  };
+
+  /* -------------------------------------------------------------- helpers */
+  function categoryGroup() {
+    return groupsForPlatform(state.platform).find((group) => group.id === state.categoryId) || null;
   }
-  const quoteCache = new Map();
 
-  const title = $("svcTitle");
-  const sub = $("svcSub");
-  const desc = $("svcDesc");
-  const tierHost = $("tierTabs");
-  const packageHost = $("packages");
-  const totalLabel = $("totalPrice");
-  const unitHint = $("unitHint");
-  const linkInput = $("targetLink");
-  const buyBtn = $("buyNow");
-
-  if (params.get("target") && linkInput) linkInput.value = params.get("target");
-  const orderError = params.get("order_error");
-  if (orderError) showLinkError(orderError);
-
-  function showLinkError(message) {
-    const box = $("linkError");
-    if (!box) return;
-    box.textContent = message;
-    box.classList.remove("hidden");
+  function categoryHeadline() {
+    const group = categoryGroup();
+    if (!group) return "Services";
+    const platformName = platformMeta(group.platform).name;
+    const label = String(group.label || "");
+    return label.toLowerCase().startsWith(platformName.toLowerCase() + " ")
+      ? label.slice(platformName.length + 1).trim()
+      : label;
   }
 
-  function clearLinkError() {
-    const box = $("linkError");
-    if (box) box.classList.add("hidden");
+  function startTimeText(svc) {
+    if (svc.start_time_text) return String(svc.start_time_text);
+    if (Number(svc.avg_time_minutes) > 0) return Number(svc.avg_time_minutes) + " min";
+    return "—";
   }
 
-  async function quoteFor(service, qty) {
-    const key = service.code + ":" + qty;
-    if (quoteCache.has(key)) return quoteCache.get(key);
-    const promise = api.get("/services/" + encodeURIComponent(service.code) + "/quote?quantity=" + qty);
-    quoteCache.set(key, promise);
-    try {
-      return await promise;
-    } catch (err) {
-      quoteCache.delete(key);
-      throw err;
+  function refillText(svc) {
+    return Number(svc.refill_days) > 0 ? svc.refill_days + " days" : "None";
+  }
+
+  function completionTimeText(svc) {
+    return Number(svc.avg_time_minutes) > 0 ? Number(svc.avg_time_minutes) + " min" : "—";
+  }
+
+  function quantityInRange(svc, qty) {
+    return qty >= Number(svc.min_quantity) && qty <= Number(svc.max_quantity);
+  }
+
+  function currentQuoteKey() {
+    const svc = state.service;
+    if (!svc) return "";
+    const raw = quantityInput ? String(quantityInput.value).trim() : "";
+    if (raw === "") return "";
+    const qty = Number(raw);
+    if (!Number.isInteger(qty) || !quantityInRange(svc, qty)) return "";
+    return svc.code + ":" + qty;
+  }
+
+  function currentQuote() {
+    const key = currentQuoteKey();
+    return (state.quote && key && state.quote.key === key) ? state.quote : null;
+  }
+
+  function setService(svc) {
+    const previous = state.service ? state.service.code : "";
+    const next = svc ? svc.code : "";
+    state.service = svc || null;
+    if (next !== previous) {
+      state.quote = null;
+      state.quoteError = null;
     }
   }
 
-  function paintTiers() {
-    if (!tierHost) return;
-    const tiers = family.length ? family : [state.service];
-    tierHost.style.gridTemplateColumns = "repeat(" + Math.max(1, tiers.length) + ", minmax(0, 1fr))";
-    tierHost.innerHTML = tiers.map((svc) => {
-      const active = svc.code === state.service.code;
-      return '<button type="button" data-tier="' + escapeHtml(svc.code) + '" class="relative flex flex-col items-center justify-center rounded-full px-3 py-2.5 text-xs font-semibold transition sm:text-sm ' +
-        (active ? "bg-white text-blue-600 shadow-sm ring-1 ring-slate-200" : "text-slate-500 hover:text-slate-700") + '">' +
-        "<span>" + escapeHtml(svc.tier ? titleCase(svc.tier) : "Standard") + "</span>" +
-        (Number(svc.refill_days) > 0 ? '<span class="mt-0.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-emerald-600">Refill</span>' : "") +
-        "</button>";
+  /* --------------------------------------------------------------- render */
+  function paintHero() {
+    const title = $("svcTitle");
+    if (!title) return;
+    title.innerHTML = "Buy " + escapeHtml(platformMeta(state.platform).name) + " " + escapeHtml(categoryHeadline()) +
+      ' <span class="block bg-gradient-to-r from-blue-600 via-indigo-500 to-violet-500 bg-clip-text text-transparent">with Instant Engagement</span>';
+  }
+
+  function paintServiceDetails(svc) {
+    if (!serviceDetails) return;
+    if (!svc) {
+      serviceDetails.innerHTML = "";
+      serviceDetails.classList.add("hidden");
+      serviceDetails.classList.remove("grid");
+      return;
+    }
+    const facts = [
+      ["Price per 1000", unitMoney(svc.price_per_1000_cents)],
+      ["Min – Max", whole(svc.min_quantity) + " – " + whole(svc.max_quantity)],
+      ["Start time", startTimeText(svc)],
+      ["Refill", refillText(svc)]
+    ];
+    serviceDetails.innerHTML =
+      '<div class="col-span-2 min-w-0 sm:col-span-4"><div class="text-[11px] text-slate-500">Service</div>' +
+      '<div class="mt-0.5 break-words text-xs font-bold text-ink">' + escapeHtml(svc.name) + "</div></div>" +
+      facts.map((fact) =>
+        '<div class="min-w-0"><div class="text-[11px] text-slate-500">' + fact[0] + "</div>" +
+        '<div class="mt-0.5 text-xs font-bold text-ink">' + escapeHtml(fact[1]) + "</div></div>"
+      ).join("");
+    serviceDetails.classList.remove("hidden");
+    serviceDetails.classList.add("grid");
+  }
+
+  function paintQuote() {
+    const key = currentQuoteKey();
+    const quote = currentQuote();
+    if (!key) state.quote = null;
+    if (chargeBox) chargeBox.textContent = quote ? money(quote.charge_cents) : "$0.00";
+    if (unitBox) {
+      const unit = quote
+        ? quote.unit_price_per_1000_cents
+        : (state.service ? state.service.price_per_1000_cents : null);
+      unitBox.textContent = unit === null || unit === undefined ? "" : unitMoney(unit) + " per 1000";
+    }
+    const problem = (state.quoteError && key && state.quoteError.key === key) ? state.quoteError.message : "";
+    if (quoteError) {
+      quoteError.textContent = problem;
+      quoteError.classList.toggle("hidden", !problem);
+    }
+    if (buyButton) {
+      const link = normalizeUrl(linkInput ? linkInput.value : "");
+      buyButton.disabled = buySubmitting || !(state.service && key && quote && link);
+    }
+  }
+
+  function paint() {
+    const group = categoryGroup();
+    const svc = state.service;
+
+    paintHero();
+
+    if (categoryLabel) {
+      categoryLabel.textContent = group ? group.label + " — " + group.tag : "Select category";
+      categoryLabel.className = "min-w-0 flex-1 truncate " + (group ? "text-slate-700" : "text-slate-400");
+    }
+    if (categoryButton) categoryButton.disabled = !platformSelect.value;
+
+    if (serviceButton) serviceButton.disabled = !group;
+    if (serviceLabel) {
+      if (svc) {
+        serviceLabel.className = "min-w-0 flex-1 text-[11px] leading-relaxed";
+        serviceLabel.innerHTML = serviceBadgeHtml(svc) + escapeHtml(svc.name);
+      } else {
+        serviceLabel.className = "min-w-0 flex-1 text-xs text-slate-400";
+        serviceLabel.textContent = group ? "Select service" : "Choose a category first";
+      }
+    }
+    paintServiceDetails(svc);
+
+    const platformName = platformMeta(state.platform).name;
+    if (linkInput) {
+      linkInput.placeholder = linkPlaceholder(state.platform);
+      linkInput.disabled = false;
+    }
+    const linkRaw = linkInput ? String(linkInput.value).trim() : "";
+    const link = normalizeUrl(linkRaw);
+    const linkProblem = !linkRaw
+      ? "Paste the " + platformName + " link you want to promote."
+      : (!link ? "That does not look like a valid link. Use the full https:// address." : "");
+    if (linkError) {
+      const show = state.linkTouched && !!linkProblem;
+      linkError.textContent = show ? linkProblem : "";
+      linkError.classList.toggle("hidden", !show);
+    }
+
+    if (avgTimeBox) avgTimeBox.textContent = svc ? completionTimeText(svc) : "—";
+
+    const raw = quantityInput ? String(quantityInput.value).trim() : "";
+    const qty = Number(raw);
+    const quantityOk = !!svc && raw !== "" && Number.isInteger(qty) && quantityInRange(svc, qty);
+    if (quantityInput) {
+      quantityInput.disabled = !svc;
+      quantityInput.placeholder = svc ? "Type any amount" : "Select a service";
+    }
+    if (quantityHint) {
+      quantityHint.textContent = svc ? "Min " + whole(svc.min_quantity) + " – Max " + whole(svc.max_quantity) : "";
+    }
+    if (quantityError) {
+      let message = "";
+      if (svc && !quantityOk && (state.quantityTouched || raw !== "")) {
+        message = raw === ""
+          ? "Enter a quantity between " + whole(svc.min_quantity) + " and " + whole(svc.max_quantity) + "."
+          : "Enter a whole number between " + whole(svc.min_quantity) + " and " + whole(svc.max_quantity) + ".";
+      }
+      quantityError.textContent = message;
+      quantityError.classList.toggle("hidden", !message);
+    }
+
+    paintQuote();
+    scheduleQuote();
+  }
+
+  /* ------------------------------------------------------- category picker */
+  function renderCategoryList(query) {
+    if (!categoryList) return;
+    const q = String(query || "").trim().toLowerCase();
+    const groups = groupsForPlatform(state.platform).filter((group) => !q || group.label.toLowerCase().includes(q));
+    if (!groups.length) {
+      categoryList.innerHTML = '<p class="px-3 py-6 text-center text-xs text-slate-400">No categories match</p>';
+      return;
+    }
+    categoryList.innerHTML = groups.map((group) => {
+      const platform = platformMeta(group.platform);
+      const active = state.categoryId === group.id;
+      return (
+        '<button type="button" data-buy-category="' + escapeHtml(group.id) + '" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ' +
+        (active ? "bg-blue-50" : "hover:bg-slate-50") + '">' +
+        '<span class="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-xs" style="color:' + platform.color + ";background:" + platform.tint + '"><i class="' + platform.icon + '"></i></span>' +
+        '<span class="min-w-0 flex-1"><span class="block truncate text-xs font-semibold text-ink">' + escapeHtml(group.label) + "</span>" +
+        '<span class="block text-[10px] text-slate-400">' + escapeHtml(group.tag) + " · " + group.services.length + " services</span></span>" +
+        (active ? '<i class="fa-solid fa-check text-[10px] text-blue-600"></i>' : "") +
+        "</button>"
+      );
     }).join("");
   }
 
-  function paintHeader() {
-    const svc = state.service;
-    const meta = platformMeta(svc.platform);
-    if (title) {
-      title.innerHTML = "Buy " + escapeHtml(meta.name) + " " + escapeHtml(serviceTypeLabel(svc)) +
-        ' <span class="block bg-gradient-to-r from-blue-600 via-indigo-500 to-violet-500 bg-clip-text text-transparent">with Instant Engagement</span>';
+  function openCategoryPanel() {
+    if (!categoryPanel) return;
+    closePickers();
+    categoryPanel.classList.remove("hidden");
+    if (categorySearch) {
+      categorySearch.value = "";
+      renderCategoryList("");
+      categorySearch.focus();
+    } else {
+      renderCategoryList("");
     }
-    if (sub) {
-      const avg = Number(svc.avg_time_minutes) > 0 ? Number(svc.avg_time_minutes) + " min start" : "Live start time";
-      sub.textContent = "Instant delivery · " + avg + " · " + (Number(svc.refill_days) > 0 ? "guaranteed refill" : "no refill");
+  }
+
+  /* -------------------------------------------------------- service picker */
+  function renderServiceList(query) {
+    if (!serviceList) return;
+    const group = categoryGroup();
+    if (!group) {
+      serviceList.innerHTML = '<p class="px-3 py-6 text-center text-xs text-slate-400">Choose a category first</p>';
+      return;
     }
-    if (desc) {
-      desc.textContent = svc.description || (
-        "Order " + meta.name + " " + serviceTypeLabel(svc).toLowerCase() + " from " + BRAND +
-        ". Paste the public link, choose a package and watch delivery start in minutes."
+    const q = String(query || "").trim().toLowerCase();
+    const services = group.services.filter((svc) =>
+      !q || svc.name.toLowerCase().includes(q) || String(svc.public_id).includes(q) || svc.code.toLowerCase().includes(q)
+    );
+    if (!services.length) {
+      serviceList.innerHTML = '<p class="px-3 py-6 text-center text-xs text-slate-400">No services match</p>';
+      return;
+    }
+    serviceList.innerHTML = services.map((svc) => {
+      const active = state.service && state.service.code === svc.code;
+      return (
+        '<button type="button" data-buy-service="' + escapeHtml(svc.code) + '" title="' + escapeHtml(serviceFullText(svc)) + '" class="block w-full rounded-xl px-2.5 py-2 text-left transition ' +
+        (active ? "bg-blue-50" : "hover:bg-slate-50") + '">' +
+        '<span class="flex items-start gap-2">' + serviceBadgeHtml(svc) +
+        '<span class="min-w-0 flex-1 text-[11px] leading-relaxed">' + serviceLabelHtml(svc) + "</span>" +
+        "</span></button>"
       );
+    }).join("");
+  }
+
+  function openServicePanel() {
+    if (!servicePanel) return;
+    closePickers();
+    servicePanel.classList.remove("hidden");
+    if (serviceSearch) {
+      serviceSearch.value = "";
+      renderServiceList("");
+      serviceSearch.focus();
+    } else {
+      renderServiceList("");
     }
-    if (linkInput) linkInput.placeholder = "Paste the public " + svc.target_kind + " link";
   }
 
-  async function paintPackages() {
-    if (!packageHost) return;
-    const options = quantityOptions(state.service);
-    if (!options.includes(state.qty)) state.qty = options[0];
-    packageHost.innerHTML = options.map((qty) =>
-      '<button type="button" data-qty="' + qty + '" class="relative rounded-2xl border bg-white p-3.5 text-left transition ' +
-      (qty === state.qty ? "border-blue-600 ring-2 ring-blue-100" : "border-slate-200 hover:border-blue-200 hover:shadow-sm") + '">' +
-      (qty === state.qty ? '<i class="fa-solid fa-circle-check absolute right-2.5 top-2.5 text-sm text-blue-600"></i>' : "") +
-      '<div class="text-base font-extrabold text-[#0F172A]">' + whole(qty) + "</div>" +
-      '<div class="text-[11px] text-slate-400">' + escapeHtml(serviceTypeLabel(state.service)) + "</div>" +
-      '<div class="mt-2 text-sm font-bold text-blue-600" data-price="' + qty + '">…</div></button>'
-    ).join("");
-
-    await Promise.all(options.map(async (qty) => {
-      try {
-        const quote = await quoteFor(state.service, qty);
-        const node = packageHost.querySelector('[data-price="' + qty + '"]');
-        if (node) node.textContent = money(quote.charge_cents);
-      } catch (err) {
-        const node = packageHost.querySelector('[data-price="' + qty + '"]');
-        if (node) node.textContent = "—";
-      }
-    }));
-    await updateTotal();
+  function closePickers() {
+    if (categoryPanel) categoryPanel.classList.add("hidden");
+    if (servicePanel) servicePanel.classList.add("hidden");
   }
 
-  async function updateTotal() {
-    if (!state.service) return;
+  /* ------------------------------------------------------------ the quote */
+  async function fetchQuote() {
+    const svc = state.service;
+    const key = currentQuoteKey();
+    if (!svc || !key) {
+      // Nothing valid to price, so there is no charge to show. No request is
+      // started and no in-flight reply can be mistaken for this state.
+      state.quote = null;
+      state.quoteError = null;
+      paintQuote();
+      return;
+    }
+    const sequence = ++state.quoteSequence;
+    const qty = Number(quantityInput.value);
     try {
-      const quote = await quoteFor(state.service, state.qty);
-      if (totalLabel) totalLabel.textContent = money(quote.charge_cents);
-      if (unitHint) unitHint.textContent = unitMoney(quote.unit_price_per_1000_cents) + " / 1000 " + serviceTypeLabel(state.service).toLowerCase();
+      const data = await api.get("/services/" + encodeURIComponent(svc.code) + "/quote?quantity=" + qty);
+      // A late reply from an older service or quantity never paints.
+      if (sequence !== state.quoteSequence || currentQuoteKey() !== key) return;
+      state.quote = {
+        key: key,
+        charge_cents: data.charge_cents,
+        unit_price_per_1000_cents: data.unit_price_per_1000_cents
+      };
+      state.quoteError = null;
+      paintQuote();
     } catch (err) {
-      if (totalLabel) totalLabel.textContent = "—";
-      if (unitHint) unitHint.textContent = "";
+      if (sequence !== state.quoteSequence || currentQuoteKey() !== key) return;
+      state.quote = null;
+      state.quoteError = { key: key, message: errorText(err) };
+      paintQuote();
     }
   }
 
-  function selectService(svc) {
-    state.service = svc;
-    state.qty = quantityOptions(svc)[0];
-    paintTiers();
-    paintHeader();
-    paintPackages();
-    renderTierModal(family);
+  function scheduleQuote() {
+    clearTimeout(buyQuoteTimer);
+    buyQuoteTimer = setTimeout(fetchQuote, 300);
   }
 
-  function renderTierModal(tiers) {
-    const body = $("tierModalBody");
-    if (!body) return;
-    body.innerHTML = tiers.map((svc) =>
-      '<div class="rounded-2xl border border-slate-200 p-4">' +
-      '<div class="flex items-center gap-2"><span class="text-sm font-bold text-ink">' + escapeHtml(svc.tier ? titleCase(svc.tier) : "Standard") + "</span>" +
-      (Number(svc.refill_days) > 0 ? '<span class="rounded-full bg-emerald-100 px-2 py-0.5 text-[9px] font-bold uppercase text-emerald-600">Refill</span>' : "") +
-      "</div>" +
-      '<p class="mt-1 text-xs leading-relaxed text-slate-500">' + escapeHtml(svc.description || svc.name) + "</p></div>"
-    ).join("");
+  /* -------------------------------------------------------------- messages */
+  function hideFormError() {
+    if (!formError) return;
+    formError.textContent = "";
+    formError.classList.add("hidden");
   }
 
-  if (tierHost) {
-    tierHost.addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-tier]");
-      if (!btn) return;
-      const svc = serviceByCode(btn.dataset.tier);
-      if (svc) selectService(svc);
-    });
+  function showFormError(message) {
+    if (!formError) {
+      toast(message, "error");
+      return;
+    }
+    formError.textContent = message;
+    formError.classList.remove("hidden");
   }
 
-  if (packageHost) {
-    packageHost.addEventListener("click", (e) => {
-      const tile = e.target.closest("[data-qty]");
-      if (!tile) return;
-      state.qty = Number(tile.dataset.qty);
-      paintPackages();
-    });
+  function showBalanceError() {
+    if (!formError) {
+      toast("Not enough balance.", "error");
+      return;
+    }
+    formError.innerHTML = 'Not enough balance. <a href="dashboard.html#wallet" class="font-bold underline">Add funds</a>';
+    formError.classList.remove("hidden");
   }
+
+  /* --------------------------------------------------------------- buying */
+  async function placeOrder() {
+    if (buySubmitting) return;
+    hideFormError();
+    state.linkTouched = true;
+    state.quantityTouched = true;
+    paint();
+
+    const svc = state.service;
+    if (!svc) {
+      showFormError("Choose a category and service first.");
+      return;
+    }
+    const typedLink = linkInput ? String(linkInput.value).trim() : "";
+    const link = normalizeUrl(typedLink);
+    if (!link) {
+      showFormError("Paste a valid " + platformMeta(state.platform).name + " link, e.g. " + linkPlaceholder(state.platform) + ".");
+      return;
+    }
+    const raw = quantityInput ? String(quantityInput.value).trim() : "";
+    const qty = Number(raw);
+    if (raw === "" || !Number.isInteger(qty) || !quantityInRange(svc, qty)) {
+      showFormError("Quantity must be a whole number between " + whole(svc.min_quantity) + " and " + whole(svc.max_quantity) + ".");
+      return;
+    }
+    if (!currentQuote()) {
+      showFormError("Wait for the charge to load, then try again.");
+      return;
+    }
+
+    if (!SESSION_USER) {
+      const query = new URLSearchParams({
+        mode: "signup",
+        checkout: "1",
+        service: svc.code,
+        qty: String(qty),
+        target: link
+      });
+      location.href = "auth.html?" + query.toString();
+      return;
+    }
+
+    const body = { service_code: svc.code, target: link, quantity: qty };
+    const signature = JSON.stringify(body);
+    if (!buySubmitKey || buySubmitKey.signature !== signature) {
+      buySubmitKey = { signature: signature, key: uuid() };
+    }
+    buySubmitting = true;
+    paintQuote();
+    try {
+      await api.post("/orders", body, { headers: { "Idempotency-Key": buySubmitKey.key } });
+      buySubmitKey = null;
+      location.href = "dashboard.html?placed=1#orders";
+    } catch (err) {
+      if (err.status === 402) showBalanceError();
+      else showFormError(errorText(err));
+    } finally {
+      buySubmitting = false;
+      paintQuote();
+    }
+  }
+
+  /* --------------------------------------------------------------- events */
+  if (categoryButton) {
+    categoryButton.addEventListener("click", () => {
+      if (categoryPanel && categoryPanel.classList.contains("hidden")) openCategoryPanel();
+      else closePickers();
+    }, { signal });
+  }
+  if (categorySearch) {
+    categorySearch.addEventListener("input", () => renderCategoryList(categorySearch.value), { signal });
+    categorySearch.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") event.preventDefault();
+      if (event.key === "Escape") closePickers();
+    }, { signal });
+  }
+  if (categoryList) {
+    categoryList.addEventListener("click", (event) => {
+      const pick = event.target.closest("[data-buy-category]");
+      if (!pick) return;
+      state.categoryId = pick.dataset.buyCategory;
+      setService(null);
+      closePickers();
+      hideFormError();
+      paint();
+    }, { signal });
+  }
+
+  if (serviceButton) {
+    serviceButton.addEventListener("click", () => {
+      if (!state.categoryId) {
+        openCategoryPanel();
+        return;
+      }
+      if (servicePanel && servicePanel.classList.contains("hidden")) openServicePanel();
+      else closePickers();
+    }, { signal });
+  }
+  if (serviceSearch) {
+    serviceSearch.addEventListener("input", () => renderServiceList(serviceSearch.value), { signal });
+    serviceSearch.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") event.preventDefault();
+      if (event.key === "Escape") closePickers();
+    }, { signal });
+  }
+  if (serviceList) {
+    serviceList.addEventListener("click", (event) => {
+      const pick = event.target.closest("[data-buy-service]");
+      if (!pick) return;
+      const svc = serviceByCode(pick.dataset.buyService);
+      if (!svc) return;
+      setService(svc);
+      closePickers();
+      hideFormError();
+      paint();
+    }, { signal });
+  }
+
+  platformSelect.addEventListener("change", () => {
+    state.platform = platformSelect.value;
+    state.categoryId = "";
+    setService(null);
+    hideFormError();
+    paint();
+  }, { signal });
 
   if (linkInput) {
     linkInput.addEventListener("input", () => {
-      if (normalizeUrl(linkInput.value)) clearLinkError();
-    });
+      state.linkTouched = true;
+      paint();
+    }, { signal });
+    linkInput.addEventListener("blur", () => {
+      state.linkTouched = true;
+      paint();
+    }, { signal });
   }
 
-  if (buyBtn) {
-    buyBtn.addEventListener("click", async () => {
-      const link = normalizeUrl(linkInput ? linkInput.value : "");
-      if (!link) {
-        showLinkError("Paste a valid link, e.g. https://www." + state.service.platform + ".com/your-post");
-        if (linkInput) linkInput.focus();
-        return;
-      }
-      clearLinkError();
-      const qty = state.qty;
-      if (!SESSION_USER) {
-        const query = new URLSearchParams({
-          mode: "signup",
-          checkout: "1",
-          service: state.service.code,
-          qty: String(qty),
-          target: link
-        });
-        location.href = "auth.html?" + query.toString();
-        return;
-      }
-      buyBtn.disabled = true;
-      try {
-        await api.post("/orders", {
-          service_code: state.service.code,
-          target: link,
-          quantity: qty
-        }, { headers: { "Idempotency-Key": uuid() } });
-        location.href = "dashboard.html?placed=1#orders";
-      } catch (err) {
-        showLinkError(err.status === 402
-          ? "Not enough balance. Add funds from your dashboard wallet."
-          : errorText(err));
-      } finally {
-        buyBtn.disabled = false;
-      }
-    });
+  if (quantityInput) {
+    quantityInput.addEventListener("input", () => {
+      state.quantityTouched = true;
+      paint();
+    }, { signal });
   }
 
-  const modal = $("tierModal");
-  document.querySelectorAll("[data-open-tiers]").forEach((btn) =>
-    btn.addEventListener("click", () => { if (modal) modal.classList.remove("hidden"); })
-  );
-  if (modal) {
-    modal.addEventListener("click", (e) => {
-      if (e.target === modal || e.target.closest("[data-close-modal]")) modal.classList.add("hidden");
-    });
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") modal.classList.add("hidden");
-    });
+  if (buyButton) {
+    buyButton.addEventListener("click", () => { placeOrder(); }, { signal });
   }
 
-  paintTiers();
-  paintHeader();
-  paintPackages();
-  renderTierModal(family);
-  renderAuthShortcut();
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest("[data-picker]")) closePickers();
+  }, { signal });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closePickers();
+  }, { signal });
+
+  /* ------------------------------------------------------- initial state */
+  const platformIds = Array.from(new Set(CATALOG.map((svc) => svc.platform)));
+  platformSelect.innerHTML = platformIds.map((id) =>
+    '<option value="' + escapeHtml(id) + '">' + escapeHtml(platformMeta(id).name) + "</option>"
+  ).join("");
+
+  const requestedService = params.get("service") || params.get("code") || "";
+  const exactService = requestedService ? serviceByCode(requestedService) : null;
+  const requestedPlatform = params.get("platform") || "";
+  let platformId = platformIds.includes(requestedPlatform) ? requestedPlatform : "";
+  if (!platformId && exactService && platformIds.includes(exactService.platform)) {
+    platformId = exactService.platform;
+  }
+  if (!platformId && requestedService) {
+    const match = CATALOG.find((svc) => matchType(svc, requestedService));
+    if (match && platformIds.includes(match.platform)) platformId = match.platform;
+  }
+  if (!platformId) platformId = platformIds[0] || "";
+
+  platformSelect.value = platformId;
+  platformSelect.disabled = false;
+  state.platform = platformId;
+
+  if (exactService && exactService.platform === platformId) {
+    const group = groupsForPlatform(platformId).find((item) =>
+      item.services.some((svc) => svc.code === exactService.code)
+    );
+    if (group) {
+      state.categoryId = group.id;
+      state.service = exactService;
+    }
+  } else if (requestedService) {
+    // A type word such as ?service=followers picks the platform and the
+    // matching category; the customer still picks the exact service.
+    const term = requestedService.toLowerCase();
+    const group = groupsForPlatform(platformId).find((item) =>
+      item.label.toLowerCase().includes(term) || item.services.some((svc) => matchType(svc, requestedService))
+    );
+    if (group) state.categoryId = group.id;
+  }
+
+  const requestedQty = params.get("qty");
+  if (requestedQty !== null && requestedQty !== "" && quantityInput) {
+    const qty = Number(requestedQty);
+    if (Number.isInteger(qty)) {
+      quantityInput.value = String(qty);
+      state.quantityTouched = true;
+    }
+  }
+
+  const requestedTarget = params.get("target");
+  if (requestedTarget && linkInput) {
+    linkInput.value = requestedTarget;
+    state.linkTouched = true;
+  }
+
+  const orderError = params.get("order_error");
+  if (orderError) {
+    if (/insufficient balance/i.test(orderError)) showBalanceError();
+    else showFormError(orderError);
+  }
+
+  paint();
 }
 
 function renderAuthShortcut() {

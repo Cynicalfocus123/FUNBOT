@@ -25,7 +25,7 @@
 
 # TASK 16 — Admin panel pages
 
-Requires: tasks 07–15. Create `admin.html` + `admin.js` in the same white style as `dashboard.html` (reuse its layout and Tailwind config). Only users with role `admin` (check `GET /auth/me`) may open it — everyone else is redirected to `dashboard.html`. Add `admin.html` and `admin.js` to the list of files FastAPI serves (task 14).
+Requires: tasks 07–15. Create `admin.html` + `admin.js` in the same white style as `dashboard.html` (reuse its layout and Tailwind config). Only users with role `admin` (check `GET /auth/me`) may open it — everyone else is redirected to `dashboard.html`. Add `admin.html` and `admin.js` to the list of files FastAPI serves (`frontend_files` in `app/api.py`) and to the served-files test. In `dashboard.html` / `app.js`, show an "Admin panel" link in the account menu only for admins. Use `api.js` for every request; you MAY add `api.put` and `api.upload` (multipart `FormData`, do not set Content-Type yourself) to it without changing the existing functions.
 
 1. **Overview** (`#overview`): summary cards and a 30-day revenue/profit line chart from `/admin/analytics/summary` and `/daily` (draw the chart with plain SVG, no chart library); warnings from `/admin/analytics/ops`.
 2. **Users** (`#users`): searchable table; a user detail drawer with orders and wallet history, and buttons Ban/Unban, Change role, Adjust balance (amount + required note, with a confirm dialog that shows the new balance).

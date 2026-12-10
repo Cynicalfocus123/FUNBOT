@@ -25,34 +25,34 @@ Each prompt file is self-contained (hard rules + context + task + "report back" 
 
 ## Phase 1 — Accounts and money (do these first, everything else depends on them)
 
-- [ ] **01** Database migrations + users / sessions / wallet tables — `01-migrations-users-wallet.md`
-- [ ] **02** Sign up / log in / log out / roles — `02-auth.md`
-- [ ] **03** Wallet: charge orders, refunds, deposit requests, "my orders" — `03-wallet-orders.md`
-- [ ] **04** Audit log (who changed what) — `04-audit-log.md`
+- [x] **01** Database migrations + users / sessions / wallet tables — `01-migrations-users-wallet.md`
+- [x] **02** Sign up / log in / log out / roles — `02-auth.md`
+- [x] **03** Wallet: charge orders, refunds, deposit requests, "my orders" — `03-wallet-orders.md`
+- [x] **04** Audit log (who changed what) — `04-audit-log.md`
 
 ## Phase 2 — Catalog and providers
 
-- [ ] **05** Service catalog & pricing engine (tiers, refill, drip-feed, reseller price, bulk discount) — `05-catalog-pricing.md`
-- [ ] **06** Provider API sync (import services/prices, send orders, poll status, fallback) — `06-provider-sync.md`
+- [x] **05** Service catalog & pricing engine (tiers, refill, drip-feed, reseller price, bulk discount) — `05-catalog-pricing.md`
+- [x] **06** Provider API sync (import services/prices, send orders, poll status, fallback) — `06-provider-sync.md`
 
 ## Phase 3 — Running the business
 
-- [ ] **07** Admin API (users, balances, ban, services, orders, deposits) — `07-admin-api.md`
-- [ ] **08** Support tickets — `08-tickets.md`
-- [ ] **09** Analytics & reports (revenue, profit, CSV export) — `09-analytics.md`
+- [x] **07** Admin API (users, balances, ban, services, orders, deposits) — `07-admin-api.md`
+- [x] **08** Support tickets — `08-tickets.md`
+- [x] **09** Analytics & reports (revenue, profit, CSV export) — `09-analytics.md`
 
 ## Phase 4 — Growth and automation
 
-- [ ] **10** API keys + reseller API + rate limiting — `10-api-keys-rate-limit.md`
-- [ ] **11** Notifications (email + webhooks) — `11-notifications.md`
-- [ ] **12** Referral / affiliate commissions — `12-referrals.md`
-- [ ] **13** Scheduled jobs (status sync, price sync, cleanup) — `13-scheduled-jobs.md`
+- [x] **10** API keys + reseller API + rate limiting — `10-api-keys-rate-limit.md`
+- [x] **11** Notifications (email + webhooks) — `11-notifications.md`
+- [x] **12** Referral / affiliate commissions — `12-referrals.md`
+- [x] **13** Scheduled jobs (status sync, price sync, cleanup) — `13-scheduled-jobs.md`
 
 ## Phase 5 — Connect the website to the backend
 
-- [ ] **14** Serve the site from FastAPI + real login/sign-up/wallet — `14-frontend-auth-wallet.md`
-- [ ] **15** Real services, New Order and Orders pages — `15-frontend-orders.md`
-- [ ] **19** Buy page: select service, link, quantity (replaces fixed packages) — `19-buy-page-form.md` (do after bundle 6, before bundle 7)
+- [x] **14** Serve the site from FastAPI + real login/sign-up/wallet — `14-frontend-auth-wallet.md`
+- [x] **15** Real services, New Order and Orders pages — `15-frontend-orders.md`
+- [x] **19** Buy page: select service, link, quantity (replaces fixed packages) — `19-buy-page-form.md` (do after bundle 6, before bundle 7)
 - [ ] **18** API dashboard backend: per-key usage stats, docs, connection test — `18-api-dashboard-backend.md` (done first in bundle 7)
 - [ ] **16** Admin panel pages — `16-frontend-admin.md`
 - [ ] **17** Support, Affiliate and API pages for customers — `17-frontend-support-affiliate-api.md`

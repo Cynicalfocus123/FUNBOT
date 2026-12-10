@@ -25,11 +25,11 @@
 
 # TASK 17 — Customer Support, Affiliate, API and Notifications pages
 
-Requires: tasks 08–15. Edit only `dashboard.html` and `app.js`. Keep the current look. These replace the current "Coming soon" views.
+Requires: tasks 08–16 and 18. Edit only `dashboard.html`, `app.js` and `api.js` (only to add `api.put` / `api.upload` if task 16 did not). Keep the current look. These replace the current "Coming soon" views. I approve removing `comingSoonView` if nothing uses it any more. All user-supplied text is escaped before it is inserted into HTML.
 
 1. **Support** (`#support`): ticket list with status pills; the sidebar "1 MESSAGE" badge shows the real number of tickets in `pending_customer` (hidden when 0); a "New ticket" form (subject, category, optional order picker from the user's own orders, message, up to 3 attachments with the same limits as the backend); a ticket thread view with a reply box and a Close button.
 2. **Affiliate** (`#affiliate`, also opened by the "Refer and Earn" button): referral link with a Copy button, number of referred users, held / available / paid totals, commissions table, "Withdraw to wallet" button (disabled below the minimum; shows the minimum).
 3. **API** (`#api`): uses the `/api-section/*` endpoints from task 18. Create a key (name) → show the full key ONCE in a copy box with a warning; list keys (prefix, name, status, created, last used, orders, spend, Revoke); a "Test connection" box (paste key → `POST /api-section/test` → show ok + balance or the error); documentation rendered from `GET /api-section/docs` with the panel's own URL.
 4. **Notifications** (`#settings`): the three email preference toggles; webhooks list, add (URL + event checkboxes → show the secret once), disable, Send test.
-5. **Invoice** (`#invoice`): deposit transactions grouped by month, with a "Download CSV" button (built in the browser from `/me/wallet`, with the same formula-injection escaping as task 09).
+5. **Invoice** (`#invoice`): deposit transactions grouped by month, with a "Download CSV" button (built in the browser from `/me/wallet`, with the same formula-injection escaping as task 09). `/me/wallet` returns only the latest 50 transactions, so say "Last 50 transactions" on the page.
 6. **Updates** (`#updates`): keep it as a simple static changelog list (no backend).
