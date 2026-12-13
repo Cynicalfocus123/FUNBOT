@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard · MSTAR Panel</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: { DEFAULT: "#2563EB", 50: "#EFF6FF", 100: "#DBEAFE", 600: "#1D4ED8", 700: "#1E40AF" },
+            accent: { DEFAULT: "#F59E0B", 50: "#FFFBEB", 100: "#FEF3C7", 600: "#D97706" },
+            surface: "#F7F8FA",
+            ink: "#0F172A"
+          },
+          fontFamily: { sans: ['"Plus Jakarta Sans"', "system-ui", "sans-serif"] },
+          boxShadow: { soft: "0 10px 40px -18px rgba(15,23,42,.22)" }
+        }
+      }
+    };
+  </script>
+</head>
+<body data-page="dashboard" data-title="Dashboard" class="bg-white font-sans text-slate-600 antialiased">
+
+  <div class="flex min-h-screen">
+
+    <!-- ============================= sidebar ============================= -->
+    <aside id="sidebar" class="fixed inset-y-0 left-0 z-50 flex w-64 -translate-x-full flex-col border-r border-slate-200 bg-white transition-transform duration-300 lg:static lg:translate-x-0">
+      <div class="flex h-16 shrink-0 items-center gap-2.5 border-b border-slate-100 px-5">
+        <a href="index.html" class="flex items-center gap-2">
+          <span class="grid h-9 w-9 place-items-center rounded-xl bg-brand text-sm font-extrabold text-white">M</span>
+          <span class="text-sm font-extrabold text-ink" data-brand>MSTAR Panel</span>
+        </a>
+        <button type="button" data-action="sidebar-close" class="ml-auto grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 lg:hidden">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="shrink-0 space-y-2 p-4">
+        <button type="button" data-action="demo" data-message="Referral program is mocked in this prototype."
+                class="flex w-full items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50/50 py-2.5 text-sm font-semibold text-amber-600 transition hover:bg-amber-50">
+          <i class="fa-solid fa-gift text-xs"></i>Refer and Earn
+        </button>
+
+        <a href="#new-order" class="flex w-full items-center justify-center gap-2 rounded-xl bg-brand py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-600">
+          <i class="fa-solid fa-plus text-xs"></i>New Order
+        </a>
+
+        <div class="relative">
+          <button type="button" data-action="deposit"
+                  class="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-600">
+            <i class="fa-solid fa-wallet text-xs"></i>Deposit
+          </button>
+          <span class="absolute -top-2 right-3 rounded-full bg-pink-500 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-white">Bonus</span>
+        </div>
+      </div>
+
+      <nav class="flex-1 overflow-y-auto px-3 pb-4">
+        <div class="px-3 pt-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">Main</div>
+        <a href="#orders" data-view="orders" class="relative mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-600 transition hover:bg-slate-50">
+          <span data-bar class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-blue-600 opacity-0"></span>
+          <i class="fa-solid fa-receipt w-4 text-center text-[13px]"></i>Orders
+        </a>
+        <a href="#services" data-view="services" class="relative mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-600 transition hover:bg-slate-50">
+          <span data-bar class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-blue-600 opacity-0"></span>
+          <i class="fa-solid fa-layer-group w-4 text-center text-[13px]"></i>Browse Services
+        </a>
+
+        <div class="px-3 pt-5 text-[10px] font-bold uppercase tracking-wider text-slate-400">Account &amp; Billing</div>
+        <a href="#" class="relative mt-1 flex items-center gap-3 rounded-xl bg-blue-50 px-3 py-2.5 text-sm font-semibold text-blue-600">
+          <span class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-blue-600"></span>
+          <i class="fa-solid fa-circle-plus w-4 text-center text-[13px]"></i>Add Funds
+        </a>
+        <a href="#wallet" data-view="wallet" class="relative mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-600 transition hover:bg-slate-50">
+          <span data-bar class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-blue-600 opacity-0"></span>
+          <i class="fa-solid fa-wallet w-4 text-center text-[13px]"></i>Wallet
+        </a>
+        <a href="#affiliate" data-view="affiliate" class="relative mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-600 transition hover:bg-slate-50">
+          <span data-bar class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-blue-600 opacity-0"></span>
+          <i class="fa-solid fa-users w-4 text-center text-[13px]"></i>Affiliate Program
+        </a>
+        <a href="#invoice" data-view="invoice" class="relative mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-600 transition hover:bg-slate-50">
+          <span data-bar class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-blue-600 opacity-0"></span>
+          <i class="fa-solid fa-file-invoice w-4 text-center text-[13px]"></i>Invoice
+        </a>
+
+        <div class="px-3 pt-5 text-[10px] font-bold uppercase tracking-wider text-slate-400">Support &amp; Information</div>
+        <a href="#support" data-view="support" class="relative mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-600 transition hover:bg-slate-50">
+          <span data-bar class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-blue-600 opacity-0"></span>
+          <i class="fa-solid fa-life-ring w-4 text-center text-[13px]"></i>Support
+          <span class="ml-auto rounded-full bg-amber-400 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-ink">1 Message</span>
+        </a>
+        <a href="#updates" data-view="updates" class="relative mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-600 transition hover:bg-slate-50">
+          <span data-bar class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-blue-600 opacity-0"></span>
+          <i class="fa-solid fa-bullhorn w-4 text-center text-[13px]"></i>Updates
+        </a>
+        <a href="#api" data-view="api" class="relative mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-600 transition hover:bg-slate-50">
+          <span data-bar class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-blue-600 opacity-0"></span>
+          <i class="fa-solid fa-code w-4 text-center text-[13px]"></i>API
+        </a>
+      </nav>
+
+      <div class="shrink-0 border-t border-slate-100 p-4">
+        <button type="button" data-action="demo" data-message="Live support chat is mocked in this prototype."
+                class="flex w-full items-center justify-center gap-2 rounded-xl bg-brand py-2.5 text-sm font-semibold text-white transition hover:bg-brand-600">
+          <i class="fa-solid fa-headset text-xs"></i>Live Support
+        </button>
+      </div>
+    </aside>
+
+    <div id="sidebarOverlay" data-action="sidebar-close" class="fixed inset-0 z-40 hidden bg-slate-900/40 lg:hidden"></div>
+
+    <!-- ============================== content ============================ -->
+    <div class="flex min-w-0 flex-1 flex-col">
+      <header class="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur">
+        <div class="flex h-16 items-center gap-3 px-4 lg:px-8">
+          <button type="button" data-action="sidebar-open" class="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 text-slate-600 lg:hidden" aria-label="Open menu">
+            <i class="fa-solid fa-bars"></i>
+          </button>
+
+          <a href="index.html" class="flex items-center gap-2 rounded-xl border border-slate-200 px-3.5 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">
+            <i class="fa-solid fa-house text-xs"></i><span class="hidden sm:inline">Home</span>
+          </a>
+
+          <div class="ml-auto flex items-center gap-2 sm:gap-2.5">
+            <div class="flex items-center gap-2 rounded-xl bg-amber-50 px-3 py-2">
+              <span class="hidden text-xs font-medium text-slate-500 sm:inline">Balance:</span>
+              <span id="balanceDisplay" class="text-sm font-extrabold text-amber-600">$24.50</span>
+            </div>
+
+            <button type="button" data-action="wallet-view"
+                    class="rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-ink transition hover:bg-amber-500 sm:text-sm">
+              Wallet
+            </button>
+
+            <button type="button" data-action="demo" data-message="You have 1 unread notification."
+                    class="relative grid h-10 w-10 place-items-center rounded-xl border border-slate-200 text-slate-500 transition hover:bg-slate-50">
+              <i class="fa-regular fa-bell"></i>
+              <span class="absolute right-2.5 top-2.5 h-1.5 w-1.5 rounded-full bg-rose-500"></span>
+            </button>
+
+            <div class="relative">
+              <button type="button" id="userMenuButton" data-action="user-menu" class="flex items-center gap-2 rounded-xl px-1.5 py-1.5 transition hover:bg-slate-50">
+                <span id="avatarInitial" class="grid h-9 w-9 place-items-center rounded-full bg-blue-100 text-sm font-bold text-blue-700">D</span>
+                <span id="userName" class="hidden max-w-[120px] truncate text-sm font-semibold text-ink sm:block">demo</span>
+                <i class="fa-solid fa-chevron-down hidden text-[10px] text-slate-400 sm:block"></i>
+              </button>
+              <div id="userDropdown" class="absolute right-0 mt-2 hidden w-52 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-soft">
+                <div class="px-3 py-2">
+                  <div class="text-xs font-semibold text-ink">Signed in</div>
+                  <div id="userEmail" class="truncate text-[11px] text-slate-400">email</div>
+                </div>
+                <div class="my-1 h-px bg-slate-100"></div>
+                <button type="button" data-action="logout" class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-rose-600 transition hover:bg-rose-50">
+                  <i class="fa-solid fa-arrow-right-from-bracket text-xs"></i>Logout
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="min-h-[calc(100vh-4rem)] flex-1 bg-surface p-4 lg:p-8">
+        <div class="mx-auto max-w-6xl">
+  <h1 class="text-xl font-extrabold tracking-tight text-ink sm:text-2xl">Add Funds</h1>
+  <p class="mt-1 text-sm text-slate-500">Top up your balance, then use it for any order.</p>
+  <div class="mt-5 inline-flex w-full gap-1 rounded-full bg-slate-200/60 p-1.5 sm:w-auto">
+    <button data-tab="add" class="flex-1 rounded-full px-6 py-2 text-sm font-bold sm:flex-none">Add Funds</button>
+    <button data-tab="history" class="flex-1 rounded-full px-6 py-2 text-sm font-bold sm:flex-none">Fund History</button>
+  </div>
+
+  <div id="tab-add" class="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+    <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6">
+      <span class="mb-1.5 block text-xs font-semibold text-slate-500">Payment method</span>
+      <div class="relative" data-picker>
+        <button id="mBtn" type="button" class="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left outline-none focus:border-blue-300 focus:ring-4 focus:ring-blue-50"></button>
+        <div id="mPanel" class="absolute inset-x-0 z-20 mt-2 hidden overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"></div>
+      </div>
+
+      <div class="mt-4 rounded-xl border border-blue-100 bg-blue-50/50 p-4">
+        <div class="flex items-center gap-2 text-xs font-bold text-ink"><i class="fa-solid fa-circle-info text-blue-500"></i>How it works</div>
+        <ol id="steps" class="mt-2 list-decimal space-y-1 pl-5 text-xs leading-relaxed text-slate-600"></ol>
+      </div>
+
+      <label class="mt-5 block"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Amount (USD)</span>
+        <span class="relative block"><span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">$</span>
+        <input id="amt" type="number" step="0.01" placeholder="0.00" class="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-3 pl-8 pr-3 text-base font-bold text-ink outline-none placeholder:font-normal placeholder:text-slate-400 focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"></span></label>
+      <p id="hint" class="mt-1.5 text-[11px] font-semibold"></p>
+      <div id="chips" class="mt-3 grid grid-cols-4 gap-2"></div>
+
+      <label class="mt-5 flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-slate-600"><input id="ok" type="checkbox" class="mt-0.5 h-4 w-4 accent-blue-600">I confirm this payment is mine and I am allowed to use this payment method.</label>
+      <button id="pay" type="button" class="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3.5 text-sm font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"></button>
+    </section>
+
+    <aside class="space-y-4">
+      <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+        <h2 class="text-sm font-bold text-ink">Summary</h2>
+        <dl id="sum" class="mt-3 space-y-2.5 text-sm"></dl>
+      </section>
+      <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+        <h2 class="text-sm font-bold text-ink">Payment not showing?</h2>
+        <p class="mt-1 text-xs leading-relaxed text-slate-500">Check its status in Fund History first. If it still looks wrong, send us a ticket with the payment ID.</p>
+        <a href="#" class="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-blue-600">Open a ticket <i class="fa-solid fa-arrow-right text-[10px]"></i></a>
+      </section>
+    </aside>
+  </div>
+
+  <div id="tab-history" class="mt-5 hidden">
+    <section class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+      <div class="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center">
+        <div id="filters" class="flex flex-wrap gap-1.5"></div>
+        <input id="find" type="search" placeholder="Search payment ID or method…" class="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs outline-none focus:border-blue-300 sm:ml-auto sm:w-64">
+      </div>
+      <div id="rows"></div>
+    </section>
+  </div>
+  <p class="mt-4 text-center text-[11px] text-slate-500">Mockup with sample payment methods, bonuses and payments</p>
+</div>
+      </main>
+    </div>
+  </div>
+
+
+<script>
+// SAMPLE DATA for the mockup. The real methods depend on the payment provider you choose.
+const M=[
+ {k:"card",n:"Credit / Debit Card",d:"Visa, Mastercard, American Express",i:"fa-regular fa-credit-card",c:"#2563eb",min:10,b:0,go:"the secure card page"},
+ {k:"wallet",n:"Apple Pay / Google Pay",d:"Quick mobile checkout",i:"fa-solid fa-mobile-screen",c:"#0f172a",min:10,b:0,go:"the secure checkout"},
+ {k:"usdt",n:"USDT",d:"TRC20, ERC20, BEP20",i:"fa-solid fa-coins",c:"#059669",min:5,b:5,go:"the crypto payment page"},
+ {k:"btc",n:"Bitcoin and other crypto",d:"BTC, ETH, LTC and more",i:"fa-brands fa-bitcoin",c:"#ea8a0b",min:5,b:5,go:"the crypto payment page"},
+ {k:"bank",n:"Bank transfer",d:"Checked by our team before it is added",i:"fa-solid fa-building-columns",c:"#7c3aed",min:25,b:0,manual:true}];
+const H=[["F-10248","10 Dec 2026, 09:14","usdt",5000,"Completed"],["F-10241","9 Dec 2026, 18:02","card",2500,"Pending"],["F-10233","7 Dec 2026, 11:47","bank",10000,"Completed"],["F-10219","3 Dec 2026, 20:31","card",1000,"Failed"],["F-10204","28 Nov 2026, 08:55","btc",2000,"Completed"]];
+const $=i=>document.getElementById(i),usd=c=>"$"+(c/100).toLocaleString("en-US",{minimumFractionDigits:2}),q=new URLSearchParams(location.search);
+let m=M[0],f="All";const BAL=2450;
+const bonus=x=>x.b?`<span class="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">+${x.b}% bonus</span>`:"";
+const line=x=>`<span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-100" style="color:${x.c}"><i class="${x.i}"></i></span><span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-ink">${x.n}</span><span class="block truncate text-[11px] text-slate-500">${x.d} · min $${x.min}</span></span>${bonus(x)}`;
+function paint(){
+ $("mBtn").innerHTML=line(m)+'<i class="fa-solid fa-chevron-down text-[10px] text-slate-400"></i>';
+ $("mPanel").innerHTML=M.map(x=>`<button type="button" data-m="${x.k}" class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left ${x===m?"bg-blue-50":"hover:bg-slate-50"}">${line(x)}</button>`).join("");
+ $("steps").innerHTML=(m.manual?["Enter the amount and press Continue to see our bank details.","Send the transfer and add your transfer reference.","We check it and add the money to your balance."]:["Enter the amount and press Pay.","You finish the payment on "+m.go+".","Your balance updates once the payment is confirmed."]).map(s=>`<li>${s}</li>`).join("");
+ const raw=$("amt").value,a=Math.round(Number(raw)*100),good=raw!==""&&a>=m.min*100;
+ $("hint").textContent=raw!==""&&!good?`The minimum for ${m.n} is $${m.min}.00`:`Minimum $${m.min}.00`;$("hint").style.color=raw!==""&&!good?"#e11d48":"#2563eb";
+ $("chips").innerHTML=[10,25,50,100].map(v=>`<button type="button" data-v="${v}" class="rounded-xl border py-2 text-xs font-bold ${a===v*100?"border-blue-600 bg-blue-50 text-blue-600":"border-slate-200 text-slate-600 hover:border-blue-200"}">$${v}</button>`).join("");
+ const p=good?a:0,b=Math.floor(p*m.b/100),r=(l,v,c="")=>`<div class="flex justify-between gap-3"><dt class="text-slate-500">${l}</dt><dd class="font-semibold text-ink ${c}">${v}</dd></div>`;
+ $("sum").innerHTML=r("You pay",usd(p))+(m.b?r(`Bonus (${m.b}%)`,"+"+usd(b),"!text-emerald-600"):"")+`<div class="h-px bg-slate-100"></div>`+r("Current balance",usd(BAL))+`<div class="flex items-center justify-between gap-3 rounded-xl bg-amber-50 px-3 py-2.5"><dt class="text-xs font-semibold text-slate-600">New balance</dt><dd class="text-lg font-extrabold text-amber-600">${usd(BAL+p+b)}</dd></div>`;
+ $("pay").disabled=!(good&&$("ok").checked);$("pay").innerHTML=`<i class="fa-solid fa-${m.manual?"arrow-right":"lock"} text-xs"></i>${m.manual?"Continue":"Pay"}${good?" "+usd(p):""}`;
+}
+const P={Completed:"bg-emerald-50 text-emerald-700",Pending:"bg-amber-50 text-amber-700",Failed:"bg-rose-50 text-rose-700"};
+function hist(){
+ $("filters").innerHTML=["All","Completed","Pending","Failed"].map(s=>`<button data-f="${s}" class="rounded-full px-3 py-1.5 text-xs font-semibold ${s===f?"bg-blue-600 text-white":"bg-slate-100 text-slate-600"}">${s} <span class="opacity-70">${s==="All"?H.length:H.filter(x=>x[4]===s).length}</span></button>`).join("");
+ const t=$("find").value.toLowerCase(),L=H.filter(x=>(f==="All"||x[4]===f)&&(x[0]+M.find(y=>y.k===x[2]).n).toLowerCase().includes(t)).map(x=>{const y=M.find(z=>z.k===x[2]);return{id:x[0],d:x[1],y,a:x[3],b:x[4]==="Completed"?Math.floor(x[3]*y.b/100):0,s:x[4],pill:`<span class="rounded-full px-2.5 py-1 text-[11px] font-bold ${P[x[4]]}">${x[4]}</span>`,add:x[4]==="Completed"}});
+ $("rows").innerHTML=!L.length?'<p class="p-12 text-center text-sm text-slate-500">No payments found.</p>':`<table class="hidden w-full text-left sm:table"><thead class="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500"><tr>${["Payment ID","Date","Method","Paid","Bonus","Added to balance","Status"].map(x=>`<th class="px-4 py-3 font-semibold">${x}</th>`).join("")}</tr></thead><tbody class="divide-y divide-slate-100">${L.map(x=>`<tr class="text-sm"><td class="px-4 py-3.5 text-xs font-bold text-slate-600">${x.id}</td><td class="px-4 py-3.5 text-xs text-slate-500">${x.d}</td><td class="px-4 py-3.5"><span class="inline-flex items-center gap-2 font-medium text-ink"><i class="${x.y.i}" style="color:${x.y.c}"></i>${x.y.n}</span></td><td class="px-4 py-3.5 font-semibold text-ink">${usd(x.a)}</td><td class="px-4 py-3.5 text-emerald-700">${x.b?"+"+usd(x.b):"—"}</td><td class="px-4 py-3.5 font-bold text-ink">${x.add?usd(x.a+x.b):"—"}</td><td class="px-4 py-3.5">${x.pill}</td></tr>`).join("")}</tbody></table><div class="divide-y divide-slate-100 sm:hidden">${L.map(x=>`<article class="p-4"><div class="flex items-center justify-between"><span class="text-xs font-bold text-slate-600">${x.id}</span>${x.pill}</div><div class="mt-2 flex items-center justify-between gap-3"><span class="inline-flex min-w-0 items-center gap-2 text-sm font-medium text-ink"><i class="${x.y.i}" style="color:${x.y.c}"></i>${x.y.n}</span><b class="text-sm text-ink">${usd(x.a)}</b></div><div class="mt-1 flex justify-between text-[11px] text-slate-500"><span>${x.d}</span><span class="text-emerald-700">${x.b?"+"+usd(x.b)+" bonus":""}</span></div></article>`).join("")}</div>`;
+}
+function tab(t){["add","history"].forEach(x=>{$("tab-"+x).classList.toggle("hidden",x!==t);const b=document.querySelector(`[data-tab=${x}]`);b.classList.toggle("bg-white",x===t);b.classList.toggle("shadow-sm",x===t);b.style.color=x===t?"#2563eb":"#475569"})}
+document.addEventListener("click",e=>{const g=s=>e.target.closest(s);let x;
+ if(x=g("[data-tab]"))tab(x.dataset.tab);if(x=g("[data-v]")){$("amt").value=x.dataset.v;paint()}if(x=g("[data-f]")){f=x.dataset.f;hist()}
+ if(x=g("[data-m]")){m=M.find(y=>y.k===x.dataset.m);$("mPanel").classList.add("hidden");paint()}else if(g("#mBtn"))$("mPanel").classList.toggle("hidden");else if(!g("[data-picker]"))$("mPanel").classList.add("hidden");
+ if(g("[data-action=sidebar-open]")){$("sidebar").classList.remove("-translate-x-full");$("sidebarOverlay").classList.remove("hidden")}
+ if(g("[data-action=sidebar-close]")){$("sidebar").classList.add("-translate-x-full");$("sidebarOverlay").classList.add("hidden")}
+ if((x=g("a"))&&x.getAttribute("href").startsWith("#"))e.preventDefault()});
+$("amt").oninput=$("ok").onchange=paint;$("find").oninput=hist;
+const st=q.get("state");if(st==="filled"){m=M[2];$("amt").value=50;$("ok").checked=true}
+paint();hist();tab(st==="history"?"history":"add");if(st==="methods")$("mPanel").classList.remove("hidden");
+</script>
+</body>
+</html>

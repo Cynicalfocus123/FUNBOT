@@ -56,6 +56,7 @@ Each prompt file is self-contained (hard rules + context + task + "report back" 
 - [ ] **18** API dashboard backend: per-key usage stats, docs, connection test — `18-api-dashboard-backend.md` (done first in bundle 7)
 - [ ] **16** Admin panel pages — `16-frontend-admin.md`
 - [ ] **17** Support, Affiliate and API pages for customers — `17-frontend-support-affiliate-api.md`
+- [ ] **20** Add Funds page + Fund History (approved design, manual methods until a gateway is chosen) — `20-add-funds.md` (after bundle 7)
 
 ## Decisions still open (yours)
 
