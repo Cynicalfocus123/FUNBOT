@@ -281,7 +281,7 @@ class PaymentMethodApiTests(unittest.TestCase):
             self.count("SELECT COUNT(*) AS n FROM wallet_transactions"), before_rows + 2
         )
 
-        admin_list = self.get("admin", "/admin/deposits").json()
+        admin_list = self.get("admin", "/admin/deposits").json()["deposits"]
         row = [item for item in admin_list if item["id"] == deposit_id][0]
         self.assertEqual(row["public_id"], public_id)
         self.assertEqual(row["method"], "Bank transfer")

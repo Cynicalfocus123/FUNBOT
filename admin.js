@@ -14,8 +14,14 @@
   const ADMIN = {
     route: "overview",
     users: { search: "", role: "", status: "" },
-    orders: { status: "", user: "", service: "", search: "", from: "", to: "" },
-    deposits: { status: "pending", tab: "deposits" },
+    orders: { status: "", user: "", service: "", search: "", from: "", to: "", page: 1 },
+    deposits: {
+      status: "pending", tab: "deposits", q: "", method_code: "", user: "",
+      from: "", to: "", min: "", max: "", page: 1
+    },
+    wallet: { q: "", kind: "", user: "", from: "", to: "", page: 1 },
+    userDrawer: { publicId: "", tab: "orders", page: 1 },
+    search: { q: "", results: null, flat: [], timer: null, open: false },
     services: { tab: "services", search: "", selected: new Set() },
     tickets: { status: "", priority: "", category: "", assigned: "", search: "", openId: "" },
     refills: { status: "pending" },
@@ -33,6 +39,10 @@
   const TICKET_PRIORITIES = ["low", "normal", "high", "urgent"];
   const TICKET_CATEGORIES = ["order", "payment", "refill", "api", "account", "other"];
   const ROLES = ["customer", "reseller", "admin"];
+  const WALLET_KINDS = [
+    "deposit", "order_charge", "refund", "admin_credit", "admin_debit",
+    "referral_commission"
+  ];
   const NOTIFICATION_EVENTS = [
     "order.completed", "order.partial", "order.cancelled", "order.failed",
     "ticket.staff_reply", "deposit.approved", "deposit.rejected", "balance.low",
@@ -48,6 +58,130 @@
     const text = String(value || "");
     const size = length || 10;
     return text.length > size ? text.slice(0, size) + "…" : text;
+  }
+
+  /* ------------------------------------------------- same ids / clipboard */
+  function orderShortId(value) {
+    return "#" + String(value || "").slice(0, 10);
+  }
+
+  function walletTid(value) {
+    return "T-" + String(value);
+  }
+
+  function copyButton(value, label) {
+    return '<button type="button" data-admin-action="copy" data-copy="' + escapeHtml(value == null ? "" : value) +
+      '" data-copy-label="' + escapeHtml(label || "Value") +
+      '" title="Copy" class="ml-1 inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 transition hover:bg-slate-100 hover:text-blue-600">' +
+      '<i class="fa-regular fa-copy text-[10px]"></i></button>';
+  }
+
+  async function copyText(value, label) {
+    const text = String(value == null ? "" : value);
+    if (!text) return;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const node = document.createElement("textarea");
+        node.value = text;
+        node.setAttribute("readonly", "");
+        node.style.position = "fixed";
+        node.style.opacity = "0";
+        document.body.appendChild(node);
+        node.select();
+        document.execCommand("copy");
+        node.remove();
+      }
+      toast((label || "Value") + " copied.", "success");
+    } catch (err) {
+      toast("Could not copy to the clipboard.", "error");
+    }
+  }
+
+  /* ------------------------------------ customer-style labels (task 21) */
+  const CUSTOMER_ORDER_LABELS = {
+    pending: "Pending", in_progress: "In Progress", awaiting: "Processing",
+    completed: "Completed", partial: "Partial", cancelled: "Canceled",
+    canceled: "Canceled", refunded: "Refunded", failed: "Failed",
+    dead_letter: "Failed"
+  };
+  const CUSTOMER_ORDER_STYLE = {
+    pending: "bg-slate-100 text-slate-600 ring-slate-200",
+    in_progress: "bg-blue-50 text-blue-700 ring-blue-200",
+    awaiting: "bg-violet-50 text-violet-700 ring-violet-200",
+    completed: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+    partial: "bg-amber-50 text-amber-700 ring-amber-200",
+    cancelled: "bg-rose-50 text-rose-700 ring-rose-200",
+    refunded: "bg-teal-50 text-teal-700 ring-teal-200",
+    failed: "bg-rose-50 text-rose-700 ring-rose-200",
+    dead_letter: "bg-rose-50 text-rose-700 ring-rose-200"
+  };
+  const CUSTOMER_PAYMENT_STATUS = {
+    pending: ["Pending", "bg-amber-50 text-amber-700 ring-amber-200"],
+    approved: ["Completed", "bg-emerald-50 text-emerald-700 ring-emerald-200"],
+    rejected: ["Rejected", "bg-rose-50 text-rose-700 ring-rose-200"]
+  };
+  const CUSTOMER_TICKET_STATUS = {
+    open: ["Open", "bg-blue-50 text-blue-700 ring-blue-200"],
+    pending_staff: ["Awaiting us", "bg-amber-50 text-amber-700 ring-amber-200"],
+    pending_customer: ["Awaiting you", "bg-violet-50 text-violet-700 ring-violet-200"],
+    resolved: ["Resolved", "bg-emerald-50 text-emerald-700 ring-emerald-200"],
+    closed: ["Closed", "bg-slate-100 text-slate-600 ring-slate-200"]
+  };
+  const WALLET_KIND_LABELS = {
+    deposit: "Deposit", order_charge: "Order charge", refund: "Refund",
+    admin_credit: "Admin credit", admin_debit: "Admin debit",
+    referral_commission: "Referral commission"
+  };
+
+  function labelPill(label, className) {
+    return '<span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset ' +
+      className + '"><span class="h-1.5 w-1.5 rounded-full bg-current opacity-70"></span>' +
+      escapeHtml(label) + "</span>";
+  }
+
+  function customerOrderPill(value) {
+    const key = String(value || "").toLowerCase();
+    return labelPill(
+      CUSTOMER_ORDER_LABELS[key] || titleCase(value),
+      CUSTOMER_ORDER_STYLE[key] || CUSTOMER_ORDER_STYLE.pending
+    );
+  }
+
+  function customerPaymentPill(value) {
+    const key = String(value || "").toLowerCase();
+    const pair = CUSTOMER_PAYMENT_STATUS[key] || [titleCase(value), "bg-slate-100 text-slate-600 ring-slate-200"];
+    return labelPill(pair[0], pair[1]);
+  }
+
+  function customerTicketPill(value) {
+    const key = String(value || "").toLowerCase();
+    const pair = CUSTOMER_TICKET_STATUS[key] || [titleCase(value), "bg-slate-100 text-slate-600 ring-slate-200"];
+    return labelPill(pair[0], pair[1]);
+  }
+
+  function walletKindLabel(value) {
+    return WALLET_KIND_LABELS[String(value)] || titleCase(value);
+  }
+
+  function paginationHtml(action, page, total, pageSize) {
+    const pages = Math.max(1, Math.ceil(total / pageSize));
+    const current = Math.min(Math.max(1, Number(page) || 1), pages);
+    const start = total ? (current - 1) * pageSize + 1 : 0;
+    const end = Math.min(current * pageSize, total);
+    return (
+      '<div class="mt-4 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">' +
+      '<span>' + number(start) + "–" + number(end) + " of " + number(total) + "</span>" +
+      '<span class="ml-auto">Page ' + current + " / " + pages + "</span>" +
+      '<span class="flex gap-1.5">' +
+      '<button type="button" data-admin-action="' + action + '" data-page="' + (current - 1) +
+      '" class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"' +
+      (current <= 1 ? " disabled" : "") + ">Previous</button>" +
+      '<button type="button" data-admin-action="' + action + '" data-page="' + (current + 1) +
+      '" class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"' +
+      (current >= pages ? " disabled" : "") + ">Next</button></span></div>"
+    );
   }
 
   function number(value) {
@@ -345,6 +479,7 @@
   }
 
   async function renderAdminView() {
+    closeAdminSearch();
     const route = currentRoute();
     ADMIN.route = route;
     const host = $("view");
@@ -536,38 +671,137 @@
       "</div>";
   }
 
-  async function openUserDrawer(publicId) {
-    openDrawer("User", busy("Loading…"), "");
-    try {
-      const user = await api.get("/admin/users/" + encodeURIComponent(publicId));
-      const orderRows = (user.orders || []).map((order) =>
+  function userDrawerItems(user, tab) {
+    const items = Array.isArray(user.items) ? user.items : [];
+    if (!items.length) {
+      const emptyLabels = {
+        orders: "No orders yet.",
+        payments: "No payments yet.",
+        wallet: "No wallet activity yet.",
+        tickets: "No tickets yet."
+      };
+      return emptyRow(emptyLabels[tab] || "Nothing here.");
+    }
+    if (tab === "orders") {
+      const rows = items.map((order) =>
         tr([
-          td('<a class="font-mono text-[11px] text-blue-600 hover:underline" href="#orders">' + escapeHtml(shortId(order.public_id, 12)) + "</a>"),
-          td(escapeHtml(order.service_code)),
-          td(number(order.quantity)),
-          td(money(order.charge_cents)),
-          td(pill(order.status)),
-          td('<span class="text-[11px] text-slate-400">' + dt(order.created_at) + "</span>")
+          td('<button type="button" data-admin-action="order-open" data-id="' + escapeHtml(order.public_id) +
+            '" title="' + escapeHtml(order.public_id) + '" class="font-mono text-[11px] font-bold text-blue-600 hover:underline">' +
+            escapeHtml(order.short_id || orderShortId(order.public_id)) + "</button>" + copyButton(order.public_id, "Order ID")),
+          td('<span class="block text-xs font-semibold text-ink">' + escapeHtml(order.service_name || order.service_code) + "</span>" +
+            '<span class="block text-[10px] text-slate-400">' + number(order.quantity) + " units · " + escapeHtml(order.service_code) + "</span>"),
+          td('<a href="' + escapeHtml(order.target_url) + '" target="_blank" rel="noopener noreferrer" class="block max-w-[220px] break-all text-[11px] text-blue-600 hover:underline">' +
+            escapeHtml(order.target_url) + "</a>"),
+          td('<span class="font-semibold text-ink">' + money(order.charge_cents) + "</span>" +
+            (Number(order.refunded_cents) > 0 ? '<span class="block text-[10px] text-emerald-600">' + money(order.refunded_cents) + " refunded</span>" : "")),
+          td(customerOrderPill(order.status)),
+          td('<button type="button" data-admin-action="order-open" data-id="' + escapeHtml(order.public_id) +
+            '" class="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">Open</button>')
         ])
       );
-      const walletRows = (user.wallet_transactions || []).map((tx) =>
+      return table(["ID", "Service", "Link", "Charge", "Status", "Action"], rows, { width: "min-w-[860px]" });
+    }
+    if (tab === "payments") {
+      const rows = items.map((deposit) =>
         tr([
-          td('<span class="text-[11px] text-slate-400">' + dt(tx.created_at) + "</span>"),
-          td(escapeHtml(label(tx.kind))),
-          td((tx.amount_cents > 0 ? "+" : "") + money(tx.amount_cents)),
+          td('<button type="button" data-admin-action="payment-open" data-id="' + deposit.id +
+            '" class="font-mono text-[11px] font-bold text-blue-600 hover:underline">' +
+            escapeHtml(deposit.public_id || "—") + "</button>" + copyButton(deposit.public_id || "", "Payment ID")),
+          td('<span class="text-[11px] text-slate-500">' + dt(deposit.created_at) + "</span>"),
+          td(escapeHtml(deposit.method || "—")),
+          td('<span class="font-semibold text-ink">' + money(deposit.amount_cents) + "</span>"),
+          td('<span class="text-emerald-700">' + (Number(deposit.bonus_cents) > 0 ? "+" + money(deposit.bonus_cents) : "—") + "</span>"),
+          td('<span class="font-bold text-ink">' + (deposit.status === "approved" ? money(deposit.added_cents || 0) : "—") + "</span>"),
+          td(customerPaymentPill(deposit.status))
+        ])
+      );
+      return table(["Payment ID", "Date", "Method", "Paid", "Bonus", "Added to balance", "Status"], rows, { width: "min-w-[860px]" });
+    }
+    if (tab === "wallet") {
+      const rows = items.map((tx) =>
+        tr([
+          td('<span class="font-mono text-[11px] font-bold text-slate-600">' + escapeHtml(tx.t_id || walletTid(tx.id)) + "</span>" +
+            copyButton(tx.t_id || walletTid(tx.id), "Transaction ID")),
+          td('<span class="text-[11px] text-slate-500">' + dt(tx.created_at) + "</span>"),
+          td(escapeHtml(walletKindLabel(tx.kind))),
+          td('<span class="font-semibold ' + (Number(tx.amount_cents) < 0 ? "text-rose-600" : "text-emerald-600") + '">' +
+            (Number(tx.amount_cents) > 0 ? "+" : "") + money(tx.amount_cents) + "</span>"),
           td(money(tx.balance_after_cents)),
           td('<span class="text-[11px] text-slate-500">' + escapeHtml(tx.note || "—") + "</span>")
         ])
       );
+      return table(["T-ID", "Date", "Type", "Amount", "Balance after", "Note"], rows, { width: "min-w-[700px]" });
+    }
+    const ticketRows = items.map((ticket) =>
+      tr([
+        td('<button type="button" data-admin-action="search-open" data-type="ticket" data-id="' +
+          escapeHtml(ticket.public_id) + '" class="font-mono text-[11px] font-bold text-blue-600 hover:underline">' +
+          escapeHtml("#" + String(ticket.public_id).slice(0, 8)) + "</button>" + copyButton(ticket.public_id, "Ticket ID")),
+        td(escapeHtml(ticket.subject)),
+        td(escapeHtml(label(ticket.category))),
+        td(customerTicketPill(ticket.status)),
+        td(pill(ticket.priority, ticket.priority)),
+        td('<span class="text-[11px] text-slate-400">' + dt(ticket.updated_at) + "</span>")
+      ])
+    );
+    return table(["Ticket", "Subject", "Category", "Status", "Priority", "Updated"], ticketRows, { width: "min-w-[760px]" });
+  }
+
+  async function openUserDrawer(publicId, options) {
+    const state = ADMIN.userDrawer;
+    if (state.publicId !== publicId) {
+      state.publicId = publicId;
+      state.tab = "orders";
+      state.page = 1;
+    }
+    if (options && options.tab) {
+      state.tab = options.tab;
+      state.page = 1;
+    }
+    if (options && options.page != null) {
+      state.page = Math.max(1, Number(options.page) || 1);
+    }
+    const pageSize = 25;
+    const page = Math.max(1, Number(state.page) || 1);
+    openDrawer("User", busy("Loading…"), "");
+    try {
+      const query = new URLSearchParams({
+        tab: state.tab,
+        limit: String(pageSize),
+        offset: String((page - 1) * pageSize)
+      });
+      const user = await api.get("/admin/users/" + encodeURIComponent(publicId) + "?" + query.toString());
+      const counts = user.counts || {};
+      const tabs = [
+        { key: "orders", label: "Orders", count: counts.orders || 0 },
+        { key: "payments", label: "Payments", count: counts.payments || 0 },
+        { key: "wallet", label: "Wallet", count: counts.wallet || 0 },
+        { key: "tickets", label: "Tickets", count: counts.tickets || 0 }
+      ];
+      const tabButtons = tabs.map((item) =>
+        '<button type="button" data-admin-action="user-tab" data-id="' + escapeHtml(user.public_id) +
+        '" data-tab="' + item.key + '" class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition ' +
+        (item.key === user.tab ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200") + '">' +
+        escapeHtml(item.label) + ' <span class="opacity-70">' + number(item.count) + "</span></button>"
+      ).join("");
 
       const body =
         '<div class="space-y-4">' +
         '<div class="flex items-start gap-3">' +
         '<span class="grid h-12 w-12 place-items-center rounded-2xl bg-blue-100 text-lg font-extrabold text-blue-700">' +
-        escapeHtml(avatarInitial(user)) + "</span><div class=\"min-w-0\">" +
+        escapeHtml(avatarInitial(user)) + "</span><div class='min-w-0'>" +
         '<div class="text-base font-extrabold text-ink">' + escapeHtml(user.username) + "</div>" +
         '<div class="truncate text-xs text-slate-400">' + escapeHtml(user.email) + " · " + escapeHtml(user.public_id) + "</div>" +
-        '<div class="mt-1 flex flex-wrap gap-1">' + pill(user.role, user.role) + pill(user.status, user.status) + "</div></div></div>" +
+        '<div class="mt-1 flex flex-wrap gap-1">' + pill(user.role, user.role) + pill(user.status, user.status) + "</div>" +
+        '<div class="mt-2 flex flex-wrap gap-1.5">' +
+        '<button type="button" data-admin-action="copy" data-copy="' + escapeHtml(user.username) +
+        '" data-copy-label="Username" class="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">' +
+        '<i class="fa-regular fa-copy mr-1"></i>Copy username</button>' +
+        '<button type="button" data-admin-action="copy" data-copy="' + escapeHtml(user.email) +
+        '" data-copy-label="Email" class="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">' +
+        '<i class="fa-regular fa-copy mr-1"></i>Copy email</button>' +
+        copyButton(user.public_id, "User ID") +
+        "</div></div></div>" +
         '<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">' +
         statCard("Balance", money(user.balance_cents)) +
         statCard("Spent", money(user.total_spent_cents)) +
@@ -583,14 +817,92 @@
         '<button type="button" data-admin-action="user-role" data-id="' + escapeHtml(user.public_id) + '" data-name="' + escapeHtml(user.username) + '" data-role="' + escapeHtml(user.role) + '" class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Change role</button>' +
         '<button type="button" data-admin-action="user-balance" data-id="' + escapeHtml(user.public_id) + '" data-name="' + escapeHtml(user.username) + '" data-balance="' + escapeHtml(String(user.balance_cents)) + '" class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Adjust balance</button>' +
         "</div></div>" +
-        '<div><div class="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">Last 20 orders</div>' +
-        (orderRows.length ? table(["Order", "Service", "Qty", "Charge", "Status", "Created"], orderRows) : emptyRow("No orders yet.")) + "</div>" +
-        '<div><div class="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">Last 20 wallet entries</div>' +
-        (walletRows.length ? table(["When", "Kind", "Amount", "Balance after", "Note"], walletRows) : emptyRow("No wallet activity yet.")) + "</div>" +
+        '<div class="flex flex-wrap gap-1.5">' + tabButtons + "</div>" +
+        '<div>' + userDrawerItems(user, user.tab) +
+        paginationHtml("user-page", page, Number(user.total) || 0, pageSize) + "</div>" +
         "</div>";
       openDrawer(user.username, body, "");
     } catch (err) {
       openDrawer("User", errorBox(err), "");
+    }
+  }
+
+  async function openOrderDrawer(publicId) {
+    openDrawer("Order", busy("Loading…"), "");
+    try {
+      const order = await api.get("/admin/orders/" + encodeURIComponent(publicId));
+      const row = (name, value) =>
+        '<div class="flex justify-between gap-3 border-b border-slate-100 py-2 text-xs">' +
+        '<dt class="text-slate-500">' + escapeHtml(name) + "</dt>" +
+        '<dd class="min-w-0 break-words text-right font-semibold text-ink">' + value + "</dd></div>";
+      const body =
+        '<div class="space-y-4">' +
+        '<div class="flex flex-wrap items-center gap-2">' +
+        '<span class="font-mono text-sm font-extrabold text-ink" title="' + escapeHtml(order.public_id) + '">' +
+        escapeHtml(order.short_id || orderShortId(order.public_id)) + "</span>" +
+        copyButton(order.public_id, "Order ID") + customerOrderPill(order.status) + "</div>" +
+        '<div class="rounded-2xl border border-slate-200 p-3">' +
+        '<div class="flex flex-wrap items-center gap-2">' +
+        '<button type="button" data-admin-action="user-open" data-id="' + escapeHtml(order.user_public_id || "") +
+        '" class="rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-700">Open user</button>' +
+        '<span class="text-xs text-slate-500">' + escapeHtml(order.username || "—") + " · " + escapeHtml(order.email || "") + "</span></div>" +
+        '<dl class="mt-2">' +
+        row("Full order id", '<span class="font-mono text-[11px]">' + escapeHtml(order.public_id) + "</span>") +
+        row("Service", escapeHtml(order.service_name || order.service_code) + ' <span class="text-[10px] text-slate-400">' + escapeHtml(order.service_code) + "</span>") +
+        row("Platform", escapeHtml(order.platform)) +
+        row("Link", '<a href="' + escapeHtml(order.target_url) + '" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:underline">' + escapeHtml(order.target_url) + "</a>") +
+        row("Quantity", number(order.quantity)) +
+        row("Charge", money(order.charge_cents)) +
+        row("Refunded", money(order.refunded_cents)) +
+        row("Delivered", order.delivered_quantity == null ? "—" : number(order.delivered_quantity)) +
+        row("Provider reference", escapeHtml(order.provider_ref || "—")) +
+        row("External reference", escapeHtml(order.external_ref || "—")) +
+        row("Attempts", number(order.attempts) + " / " + number(order.max_attempts)) +
+        row("Created", escapeHtml(dt(order.created_at))) +
+        row("Updated", escapeHtml(dt(order.updated_at))) +
+        row("Completed", escapeHtml(dt(order.completed_at))) +
+        "</dl>" +
+        (order.last_error ? '<p class="mt-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-600">' + escapeHtml(order.last_error) + "</p>" : "") +
+        "</div></div>";
+      openDrawer(order.short_id || orderShortId(order.public_id), body, "");
+    } catch (err) {
+      openDrawer("Order", errorBox(err), "");
+    }
+  }
+
+  async function openPaymentDrawer(depositId) {
+    openDrawer("Payment", busy("Loading…"), "");
+    try {
+      const deposit = await api.get("/admin/deposits/" + encodeURIComponent(depositId));
+      const row = (name, value) =>
+        '<div class="flex justify-between gap-3 border-b border-slate-100 py-2 text-xs">' +
+        '<dt class="text-slate-500">' + escapeHtml(name) + "</dt>" +
+        '<dd class="min-w-0 break-words text-right font-semibold text-ink">' + value + "</dd></div>";
+      const body =
+        '<div class="space-y-4">' +
+        '<div class="flex flex-wrap items-center gap-2">' +
+        '<span class="font-mono text-sm font-extrabold text-ink">' + escapeHtml(deposit.public_id || "—") + "</span>" +
+        copyButton(deposit.public_id || "", "Payment ID") + customerPaymentPill(deposit.status) + "</div>" +
+        '<div class="rounded-2xl border border-slate-200 p-3">' +
+        '<div class="flex flex-wrap items-center gap-2">' +
+        '<button type="button" data-admin-action="user-open" data-id="' + escapeHtml(deposit.user_public_id || "") +
+        '" class="rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-700">Open user</button>' +
+        '<span class="text-xs text-slate-500">' + escapeHtml(deposit.username || "—") + " · " + escapeHtml(deposit.email || "") + "</span></div>" +
+        '<dl class="mt-2">' +
+        row("Payment id", '<span class="font-mono text-[11px]">' + escapeHtml(deposit.public_id || "—") + "</span>") +
+        row("Date", escapeHtml(dt(deposit.created_at))) +
+        row("Method", escapeHtml(label(deposit.method)) + (deposit.method_code ? ' <span class="text-[10px] text-slate-400">' + escapeHtml(deposit.method_code) + "</span>" : "")) +
+        row("Paid", money(deposit.amount_cents)) +
+        row("Bonus", Number(deposit.bonus_cents) > 0 ? "+" + money(deposit.bonus_cents) : "—") +
+        row("Added to balance", deposit.status === "approved" ? money(deposit.added_cents || 0) : "—") +
+        row("Transfer reference", escapeHtml(deposit.reference || "—")) +
+        row("Admin note", escapeHtml(deposit.note || "—")) +
+        row("Decided by", escapeHtml(deposit.decided_by || "—")) +
+        row("Decided at", escapeHtml(dt(deposit.decided_at))) +
+        "</dl></div></div>";
+      openDrawer(deposit.public_id || "Payment", body, "");
+    } catch (err) {
+      openDrawer("Payment", errorBox(err), "");
     }
   }
 
@@ -673,7 +985,8 @@
   function depositTabs(tab) {
     const tabs = [
       { key: "deposits", label: "Deposits" },
-      { key: "payment-methods", label: "Payment methods" }
+      { key: "payment-methods", label: "Payment methods" },
+      { key: "wallet", label: "Wallet" }
     ];
     return '<div class="inline-flex flex-wrap gap-1 rounded-full bg-slate-100 p-1.5">' +
       tabs.map((item) =>
@@ -698,22 +1011,50 @@
       await viewPaymentMethods(host);
       return;
     }
-    const query = new URLSearchParams({ limit: "200" });
-    if (ADMIN.deposits.status) query.set("status", ADMIN.deposits.status);
-    const deposits = await api.get("/admin/deposits?" + query.toString());
+    if (ADMIN.deposits.tab === "wallet") {
+      await viewWalletTransactions(host);
+      return;
+    }
+    const state = ADMIN.deposits;
+    const page = Math.max(1, Number(state.page) || 1);
+    const pageSize = 50;
+    const query = new URLSearchParams({
+      limit: String(pageSize),
+      offset: String((page - 1) * pageSize)
+    });
+    if (state.status) query.set("status", state.status);
+    if (state.q.trim()) query.set("q", state.q.trim());
+    if (state.method_code.trim()) query.set("method_code", state.method_code.trim());
+    if (state.user.trim()) query.set("user", state.user.trim());
+    if (state.from) query.set("from", state.from);
+    if (state.to) query.set("to", state.to);
+    const minCents = state.min === "" ? null : Math.round(Number(state.min) * 100);
+    const maxCents = state.max === "" ? null : Math.round(Number(state.max) * 100);
+    if (minCents != null && Number.isFinite(minCents)) query.set("min_cents", String(minCents));
+    if (maxCents != null && Number.isFinite(maxCents)) query.set("max_cents", String(maxCents));
+    const data = await api.get("/admin/deposits?" + query.toString());
+    const deposits = Array.isArray(data.deposits) ? data.deposits : [];
+    const total = Number(data.total) || 0;
+    const counts = data.counts || {};
 
     const rows = deposits.map((deposit) =>
       tr([
-        td('<span class="text-xs font-semibold text-ink">' + escapeHtml(deposit.username || "—") + "</span>" +
-          '<span class="block text-[10px] text-slate-400">' + escapeHtml(shortId(deposit.user_public_id, 12)) + "</span>"),
-        td('<span class="text-xs font-semibold text-slate-600">' + escapeHtml(deposit.public_id || "—") + "</span>"),
+        td('<span class="font-mono text-xs font-bold text-slate-600">' + escapeHtml(deposit.public_id || "—") + "</span>" +
+          copyButton(deposit.public_id || "", "Payment ID")),
+        td('<span class="text-[11px] text-slate-500">' + dt(deposit.created_at) + "</span>"),
+        td('<span class="block text-xs font-semibold text-ink">' + escapeHtml(deposit.username || "—") + "</span>" +
+          '<span class="block text-[10px] text-slate-400">' + escapeHtml(deposit.email || "") + "</span>"),
         td('<span class="font-extrabold text-ink">' + money(deposit.amount_cents) + "</span>"),
-        td(escapeHtml(label(deposit.method))),
+          td(escapeHtml(deposit.method || "—")),
         td('<span class="text-xs font-semibold text-emerald-700">' +
           (Number(deposit.bonus_cents) > 0 ? "+" + money(deposit.bonus_cents) : "—") + "</span>"),
+        td('<span class="text-xs font-bold text-ink">' +
+          (deposit.status === "approved" ? money(deposit.added_cents || 0) : "—") + "</span>"),
+        td(customerPaymentPill(deposit.status)),
         td('<span class="text-[11px] text-slate-500">' + escapeHtml(deposit.reference || "—") + "</span>"),
-        td(pill(deposit.status, deposit.status)),
-        td('<span class="text-[11px] text-slate-400">' + dt(deposit.created_at) + "</span>"),
+        td('<span class="block text-[11px] font-semibold text-slate-600">' + escapeHtml(deposit.decided_by || "—") + "</span>" +
+          (deposit.decided_at ? '<span class="block text-[10px] text-slate-400">' + dt(deposit.decided_at) + "</span>" : "") +
+          (deposit.note ? '<span class="block text-[10px] text-rose-600">' + escapeHtml(deposit.note) + "</span>" : "")),
         td(deposit.status === "pending"
           ? '<div class="flex gap-1.5">' +
             '<button type="button" data-admin-action="deposit-approve" data-id="' + deposit.id + '" data-user="' + escapeHtml(deposit.username || "") +
@@ -721,24 +1062,48 @@
             '<button type="button" data-admin-action="deposit-reject" data-id="' + deposit.id + '" data-user="' + escapeHtml(deposit.username || "") +
             '" data-amount="' + deposit.amount_cents + '" class="rounded-lg bg-rose-500 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-rose-600">Reject</button>' +
             "</div>"
-          : '<span class="text-[11px] text-slate-400">' + escapeHtml(deposit.decided_by || "—") + "</span>")
+          : '<button type="button" data-admin-action="payment-open" data-id="' + deposit.id +
+            '" class="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">Open</button>')
       ])
     );
+
+    const countBadges =
+      '<div class="mb-3 flex flex-wrap gap-2">' +
+      '<span class="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-700">Pending ' + number(counts.pending || 0) + "</span>" +
+      '<span class="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">Completed ' + number(counts.approved || 0) + "</span>" +
+      '<span class="rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700">Rejected ' + number(counts.rejected || 0) + "</span></div>";
 
     host.innerHTML =
       '<div class="space-y-5">' +
       depositsHeader(tab) +
       card("Deposit requests",
-        '<div class="flex flex-wrap items-end gap-2">' +
+        countBadges +
+        '<div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">' +
+        '<label class="min-w-[180px]"><span class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">Search</span>' +
+        '<input id="depositQ" value="' + escapeHtml(state.q) + '" placeholder="F-10001, 10001, email, reference" class="' + FIELD_CLASS + '"></label>' +
         '<label><span class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">Status</span>' +
         '<select id="depositStatus" class="' + FIELD_CLASS + '"><option value="">All</option>' +
-        selectOptions(["pending", "approved", "rejected"], ADMIN.deposits.status) + "</select></label>" +
-        '<button type="button" data-admin-action="deposit-filter" class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700">Filter</button>' +
+        selectOptions(["pending", "approved", "rejected"], state.status) + "</select></label>" +
+        '<label><span class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">User</span>' +
+        '<input id="depositUser" value="' + escapeHtml(state.user) + '" placeholder="username, email or id" class="' + FIELD_CLASS + '"></label>' +
+        '<label><span class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">Method code</span>' +
+        '<input id="depositMethodCode" value="' + escapeHtml(state.method_code) + '" placeholder="bank_transfer" class="' + FIELD_CLASS + '"></label>' +
+        '<label><span class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">From</span>' +
+        '<input id="depositFrom" type="date" value="' + escapeHtml(state.from) + '" class="' + FIELD_CLASS + '"></label>' +
+        '<label><span class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">To</span>' +
+        '<input id="depositTo" type="date" value="' + escapeHtml(state.to) + '" class="' + FIELD_CLASS + '"></label>' +
+        '<label><span class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">Min paid ($)</span>' +
+        '<input id="depositMin" type="number" min="0" step="0.01" value="' + escapeHtml(state.min) + '" placeholder="0.00" class="' + FIELD_CLASS + '"></label>' +
+        '<label><span class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">Max paid ($)</span>' +
+        '<input id="depositMax" type="number" min="0" step="0.01" value="' + escapeHtml(state.max) + '" placeholder="0.00" class="' + FIELD_CLASS + '"></label>' +
         "</div>" +
+        '<div class="mt-3 flex gap-2"><button type="button" data-admin-action="deposit-filter" class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700">Filter</button>' +
+        '<button type="button" data-admin-action="deposit-reset" class="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Reset</button></div>' +
         '<div class="mt-4">' + (deposits.length
-          ? table(["User", "Payment ID", "Amount", "Method", "Bonus", "Reference", "Status", "Requested", ""], rows)
-          : emptyRow("No deposit requests for this filter.")) + "</div>",
-        deposits.length + " request(s)") +
+          ? table(["Payment ID", "Date", "User", "Paid", "Method", "Bonus", "Added", "Status", "Reference", "Decision", "Actions"], rows, { width: "min-w-[1500px]" })
+          : emptyRow("No deposit requests for this filter.")) +
+        paginationHtml("deposit-page", page, total, pageSize) + "</div>",
+        total + " request(s)") +
       "</div>";
   }
 
@@ -777,6 +1142,71 @@
           ? table(["Method", "Kind", "Minimum", "Bonus", "State", "Sort", "On", ""], rows, { width: "min-w-[880px]" })
           : emptyRow("No payment methods yet.")) + "</div>",
         methods.length + " method(s)") +
+      "</div>";
+  }
+
+  async function viewWalletTransactions(host) {
+    const state = ADMIN.wallet;
+    const page = Math.max(1, Number(state.page) || 1);
+    const pageSize = 50;
+    const query = new URLSearchParams({
+      limit: String(pageSize),
+      offset: String((page - 1) * pageSize)
+    });
+    if (state.q.trim()) query.set("q", state.q.trim());
+    if (state.kind) query.set("kind", state.kind);
+    if (state.user.trim()) query.set("user", state.user.trim());
+    if (state.from) query.set("from", state.from);
+    if (state.to) query.set("to", state.to);
+    const data = await api.get("/admin/wallet-transactions?" + query.toString());
+    const transactions = Array.isArray(data.transactions) ? data.transactions : [];
+    const total = Number(data.total) || 0;
+
+    const rows = transactions.map((tx) =>
+      tr([
+        td('<span class="font-mono text-[11px] font-bold text-slate-600">' + escapeHtml(tx.t_id || walletTid(tx.id)) + "</span>" +
+          copyButton(tx.t_id || walletTid(tx.id), "Transaction ID")),
+        td('<span class="text-[11px] text-slate-500">' + dt(tx.created_at) + "</span>"),
+        td('<span class="block text-xs font-semibold text-ink">' + escapeHtml(tx.username || "—") + "</span>" +
+          '<span class="block text-[10px] text-slate-400">' + escapeHtml(tx.email || "") + "</span>"),
+        td(escapeHtml(walletKindLabel(tx.kind))),
+        td('<span class="font-semibold ' + (Number(tx.amount_cents) < 0 ? "text-rose-600" : "text-emerald-600") + '">' +
+          (Number(tx.amount_cents) > 0 ? "+" : "") + money(tx.amount_cents) + "</span>"),
+        td(money(tx.balance_after_cents)),
+        td(tx.order_public_id
+          ? '<button type="button" data-admin-action="order-open" data-id="' + escapeHtml(tx.order_public_id) +
+            '" class="font-mono text-[11px] font-semibold text-blue-600 hover:underline" title="' + escapeHtml(tx.order_public_id) + '">' +
+            escapeHtml(orderShortId(tx.order_public_id)) + "</button>"
+          : '<span class="text-slate-300">—</span>'),
+        td('<span class="text-[11px] text-slate-500">' + escapeHtml(tx.note || "—") + "</span>"),
+        td('<span class="text-[11px] text-slate-500">' + escapeHtml(tx.created_by || "system") + "</span>")
+      ])
+    );
+
+    host.innerHTML =
+      '<div class="space-y-5">' +
+      depositsHeader("wallet") +
+      card("Wallet transactions",
+        '<div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">' +
+        '<label class="min-w-[180px]"><span class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">Search</span>' +
+        '<input id="walletQ" value="' + escapeHtml(state.q) + '" placeholder="T-42, username, email, note" class="' + FIELD_CLASS + '"></label>' +
+        '<label><span class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">Kind</span>' +
+        '<select id="walletKind" class="' + FIELD_CLASS + '"><option value="">Any</option>' +
+        selectOptions(WALLET_KINDS, state.kind, WALLET_KIND_LABELS) + "</select></label>" +
+        '<label><span class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">User</span>' +
+        '<input id="walletUser" value="' + escapeHtml(state.user) + '" placeholder="username, email or id" class="' + FIELD_CLASS + '"></label>' +
+        '<label><span class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">From</span>' +
+        '<input id="walletFrom" type="date" value="' + escapeHtml(state.from) + '" class="' + FIELD_CLASS + '"></label>' +
+        '<label><span class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">To</span>' +
+        '<input id="walletTo" type="date" value="' + escapeHtml(state.to) + '" class="' + FIELD_CLASS + '"></label>' +
+        "</div>" +
+        '<div class="mt-3 flex gap-2"><button type="button" data-admin-action="wallet-filter" class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700">Filter</button>' +
+        '<button type="button" data-admin-action="wallet-reset" class="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Reset</button></div>' +
+        '<div class="mt-4">' + (transactions.length
+          ? table(["T-ID", "Date", "User", "Type", "Amount", "Balance after", "Order", "Note", "Created by"], rows, { width: "min-w-[1200px]" })
+          : emptyRow("No wallet transactions for this filter.")) +
+        paginationHtml("wallet-page", page, total, pageSize) + "</div>",
+        total + " transaction(s)") +
       "</div>";
   }
 
@@ -883,14 +1313,21 @@
 
   /* --------------------------------------------------------------- orders */
   async function viewOrders(host) {
-    const query = new URLSearchParams({ limit: "200" });
+    const page = Math.max(1, Number(ADMIN.orders.page) || 1);
+    const pageSize = 50;
+    const query = new URLSearchParams({
+      limit: String(pageSize),
+      offset: String((page - 1) * pageSize)
+    });
     if (ADMIN.orders.status) query.set("status", ADMIN.orders.status);
     if (ADMIN.orders.user.trim()) query.set("user", ADMIN.orders.user.trim());
     if (ADMIN.orders.service.trim()) query.set("service", ADMIN.orders.service.trim());
     if (ADMIN.orders.search.trim()) query.set("search", ADMIN.orders.search.trim());
     if (ADMIN.orders.from) query.set("from", ADMIN.orders.from);
     if (ADMIN.orders.to) query.set("to", ADMIN.orders.to);
-    const orders = await api.get("/admin/orders?" + query.toString());
+    const data = await api.get("/admin/orders?" + query.toString());
+    const orders = Array.isArray(data.orders) ? data.orders : [];
+    const total = Number(data.total) || 0;
 
     const rows = orders.map((order) => {
       const actions = [];
@@ -905,14 +1342,16 @@
         actions.push('<button type="button" data-admin-action="order-resend" data-id="' + escapeHtml(order.public_id) + '" class="rounded-lg bg-blue-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-blue-700">Resend</button>');
       }
       return tr([
-        td('<span class="font-mono text-[11px] text-slate-600">' + escapeHtml(shortId(order.public_id, 12)) + "</span>" +
+        td('<button type="button" data-admin-action="order-open" data-id="' + escapeHtml(order.public_id) +
+          '" class="font-mono text-[11px] font-semibold text-blue-600 hover:underline" title="' + escapeHtml(order.public_id) + '">' +
+          escapeHtml(order.short_id || orderShortId(order.public_id)) + "</button>" + copyButton(order.public_id, "Order ID") +
           '<span class="block text-[10px] text-slate-400">' + escapeHtml(order.platform) + "</span>"),
         td('<span class="text-xs font-semibold text-ink">' + escapeHtml(order.username || "—") + "</span>"),
-        td('<span class="text-xs">' + escapeHtml(order.service_code) + "</span>" +
+        td('<span class="text-xs">' + escapeHtml(order.service_name || order.service_code) + "</span>" +
           '<span class="block text-[10px] text-slate-400">' + number(order.quantity) + " units</span>"),
         td('<span class="font-semibold">' + money(order.charge_cents) + "</span>" +
           (order.refunded_cents ? '<span class="block text-[10px] text-rose-500">-' + money(order.refunded_cents) + "</span>" : "")),
-        td(pill(order.status)),
+        td(customerOrderPill(order.status)),
         td('<span class="text-[11px] text-slate-400">' + dt(order.created_at) + "</span>"),
         td('<div class="flex flex-wrap gap-1">' + actions.join("") + "</div>")
       ]);
@@ -928,11 +1367,11 @@
         '<select id="orderStatus" class="' + FIELD_CLASS + '"><option value="">Any</option>' +
         selectOptions(ORDER_STATUSES, ADMIN.orders.status) + "</select></label>" +
         '<label><span class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">User</span>' +
-        '<input id="orderUser" value="' + escapeHtml(ADMIN.orders.user) + '" placeholder="username or id" class="' + FIELD_CLASS + '"></label>' +
+        '<input id="orderUser" value="' + escapeHtml(ADMIN.orders.user) + '" placeholder="username, email or id" class="' + FIELD_CLASS + '"></label>' +
         '<label><span class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">Service</span>' +
         '<input id="orderService" value="' + escapeHtml(ADMIN.orders.service) + '" placeholder="service code" class="' + FIELD_CLASS + '"></label>' +
         '<label><span class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">Search</span>' +
-        '<input id="orderSearch" value="' + escapeHtml(ADMIN.orders.search) + '" placeholder="order id or link" class="' + FIELD_CLASS + '"></label>' +
+        '<input id="orderSearch" value="' + escapeHtml(ADMIN.orders.search) + '" placeholder="#id, service, provider ref" class="' + FIELD_CLASS + '"></label>' +
         '<label><span class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">From</span>' +
         '<input id="orderFrom" type="date" value="' + escapeHtml(ADMIN.orders.from) + '" class="' + FIELD_CLASS + '"></label>' +
         '<label><span class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">To</span>' +
@@ -942,8 +1381,9 @@
         '<button type="button" data-admin-action="order-reset" class="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Reset</button></div>' +
         '<div class="mt-4">' + (orders.length
           ? table(["Order", "User", "Service", "Charge", "Status", "Created", "Actions"], rows)
-          : emptyRow("No orders match those filters.")) + "</div>",
-        orders.length + " order(s)") +
+          : emptyRow("No orders match those filters.")) +
+        paginationHtml("order-page", page, total, pageSize) + "</div>",
+        total + " order(s)") +
       "</div>";
   }
 
@@ -1672,9 +2112,180 @@
       "</div>";
   }
 
+  /* -------------------------------------------------------- global search */
+  const SEARCH_GROUPS = [
+    { key: "users", label: "Users" },
+    { key: "orders", label: "Orders" },
+    { key: "payments", label: "Payments" },
+    { key: "wallet_transactions", label: "Wallet" },
+    { key: "tickets", label: "Tickets" }
+  ];
+
+  function closeAdminSearch() {
+    const box = $("adminSearchResults");
+    if (box) box.classList.add("hidden");
+    ADMIN.search.open = false;
+  }
+
+  function searchItemHtml(item) {
+    const type = String(item.type || "");
+    const icon = {
+      user: "fa-solid fa-user",
+      order: "fa-solid fa-receipt",
+      payment: "fa-solid fa-money-bill-wave",
+      wallet_transaction: "fa-solid fa-wallet",
+      ticket: "fa-solid fa-life-ring"
+    }[type] || "fa-solid fa-magnifying-glass";
+    let title = "";
+    let subtitle = "";
+    let id = "";
+    let userPublicId = "";
+    if (type === "user") {
+      title = item.username;
+      subtitle = item.email + " · " + money(item.balance_cents);
+      id = item.public_id;
+    } else if (type === "order") {
+      title = item.short_id || orderShortId(item.public_id);
+      subtitle = (item.service_name || item.service_code) + " · " + (item.username || "") + " · " + money(item.charge_cents);
+      id = item.public_id;
+      userPublicId = item.user_public_id || "";
+    } else if (type === "payment") {
+      title = item.public_id || "Payment";
+      subtitle = (item.username || "") + " · " + money(item.amount_cents) + " · " + (CUSTOMER_PAYMENT_STATUS[item.status] || [item.status])[0];
+      id = String(item.id);
+    } else if (type === "wallet_transaction") {
+      title = item.t_id || walletTid(item.id);
+      subtitle = (item.username || "") + " · " + walletKindLabel(item.kind) + " · " + money(item.amount_cents);
+      id = String(item.id);
+      userPublicId = item.user_public_id || "";
+    } else {
+      title = "#" + String(item.public_id).slice(0, 8) + " · " + item.subject;
+      subtitle = (item.username || "") + " · " + (CUSTOMER_TICKET_STATUS[item.status] || [item.status])[0];
+      id = item.public_id;
+    }
+    return (
+      '<button type="button" data-admin-action="search-open" data-type="' + escapeHtml(type) +
+      '" data-id="' + escapeHtml(id) + '" data-user="' + escapeHtml(userPublicId) +
+      '" class="flex w-full items-start gap-2 rounded-xl px-2.5 py-2 text-left transition hover:bg-slate-50">' +
+      '<span class="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-slate-100 text-[10px] text-slate-500"><i class="' + icon + '"></i></span>' +
+      '<span class="min-w-0 flex-1"><span class="block truncate text-xs font-semibold text-ink">' + escapeHtml(title) + "</span>" +
+      '<span class="block truncate text-[10px] text-slate-400">' + escapeHtml(subtitle) + "</span></span>" +
+      (item.exact ? '<span class="mt-0.5 shrink-0 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-700">Exact</span>' : "") +
+      "</button>"
+    );
+  }
+
+  function renderAdminSearchResults() {
+    const box = $("adminSearchResults");
+    if (!box) return;
+    const results = ADMIN.search.results;
+    if (!results) {
+      box.innerHTML = '<p class="px-3 py-4 text-center text-xs text-slate-400">Type at least 2 characters.</p>';
+      box.classList.remove("hidden");
+      ADMIN.search.open = true;
+      return;
+    }
+    const groups = SEARCH_GROUPS.map((group) => {
+      const items = Array.isArray(results[group.key]) ? results[group.key] : [];
+      if (!items.length) return "";
+      return '<div class="px-2 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">' +
+        escapeHtml(group.label) + "</div>" + items.map(searchItemHtml).join("");
+    }).join("");
+    box.innerHTML = groups || '<p class="px-3 py-4 text-center text-xs text-slate-400">No matches.</p>';
+    box.classList.remove("hidden");
+    ADMIN.search.open = true;
+  }
+
+  async function runAdminSearch() {
+    const q = ADMIN.search.q.trim();
+    const sequence = (ADMIN.search.sequence || 0) + 1;
+    ADMIN.search.sequence = sequence;
+    if (q.length < 2) {
+      ADMIN.search.results = null;
+      ADMIN.search.flat = [];
+      renderAdminSearchResults();
+      return;
+    }
+    const box = $("adminSearchResults");
+    if (box) {
+      box.innerHTML = '<p class="px-3 py-4 text-center text-xs text-slate-400">Searching…</p>';
+      box.classList.remove("hidden");
+      ADMIN.search.open = true;
+    }
+    try {
+      const data = await api.get("/admin/search?q=" + encodeURIComponent(q));
+      if (sequence !== ADMIN.search.sequence) return;
+      ADMIN.search.results = data;
+      const flat = [];
+      SEARCH_GROUPS.forEach((group) => {
+        (data[group.key] || []).forEach((item) => flat.push(item));
+      });
+      flat.sort((a, b) => Number(!!b.exact) - Number(!!a.exact));
+      ADMIN.search.flat = flat;
+      renderAdminSearchResults();
+    } catch (err) {
+      if (sequence !== ADMIN.search.sequence) return;
+      if (box) box.innerHTML = errorBox(err);
+      ADMIN.search.results = null;
+      ADMIN.search.flat = [];
+    }
+  }
+
+  function scheduleAdminSearch(value) {
+    ADMIN.search.q = String(value || "");
+    clearTimeout(ADMIN.search.timer);
+    ADMIN.search.timer = setTimeout(runAdminSearch, 250);
+  }
+
+  function openSearchResult(type, id, userPublicId) {
+    closeAdminSearch();
+    if (type === "user") return openUserDrawer(id);
+    if (type === "order") return openOrderDrawer(id);
+    if (type === "payment") return openPaymentDrawer(id);
+    if (type === "wallet_transaction") {
+      return openUserDrawer(userPublicId, { tab: "wallet" });
+    }
+    if (type === "ticket") {
+      ADMIN.tickets.openId = String(id || "");
+      location.hash = "#tickets";
+      return renderAdminView();
+    }
+  }
+
+  function openFirstSearchResult() {
+    const item = (ADMIN.search.flat || [])[0];
+    if (!item) return;
+    if (item.type === "payment" || item.type === "wallet_transaction") {
+      openSearchResult(item.type, String(item.id), item.user_public_id || "");
+    } else {
+      openSearchResult(item.type, item.public_id, item.user_public_id || "");
+    }
+  }
+
   /* -------------------------------------------------------------- actions */
   async function handleAdminAction(action, target) {
     if (action === "refresh") return renderAdminView();
+    if (action === "copy") {
+      return copyText(target.dataset.copy, target.dataset.copyLabel);
+    }
+    if (action === "search-open") {
+      return openSearchResult(
+        String(target.dataset.type || ""),
+        String(target.dataset.id || ""),
+        String(target.dataset.user || "")
+      );
+    }
+    if (action === "user-tab") {
+      ADMIN.userDrawer.tab = String(target.dataset.tab || "orders");
+      ADMIN.userDrawer.page = 1;
+      return openUserDrawer(ADMIN.userDrawer.publicId);
+    }
+    if (action === "user-page") {
+      ADMIN.userDrawer.page = Math.max(1, Number(target.dataset.page) || 1);
+      return openUserDrawer(ADMIN.userDrawer.publicId);
+    }
+    if (action === "order-open") return openOrderDrawer(String(target.dataset.id || ""));
+    if (action === "payment-open") return openPaymentDrawer(String(target.dataset.id || ""));
     if (action === "user-search") {
       ADMIN.users.search = String(($("userSearch") || {}).value || "");
       ADMIN.users.role = String(($("userRole") || {}).value || "");
@@ -1687,6 +2298,25 @@
     }
     if (action === "deposit-filter") {
       ADMIN.deposits.status = String(($("depositStatus") || {}).value || "");
+      ADMIN.deposits.q = String(($("depositQ") || {}).value || "");
+      ADMIN.deposits.method_code = String(($("depositMethodCode") || {}).value || "");
+      ADMIN.deposits.user = String(($("depositUser") || {}).value || "");
+      ADMIN.deposits.from = String(($("depositFrom") || {}).value || "");
+      ADMIN.deposits.to = String(($("depositTo") || {}).value || "");
+      ADMIN.deposits.min = String(($("depositMin") || {}).value || "");
+      ADMIN.deposits.max = String(($("depositMax") || {}).value || "");
+      ADMIN.deposits.page = 1;
+      return renderAdminView();
+    }
+    if (action === "deposit-reset") {
+      ADMIN.deposits = {
+        status: "", tab: ADMIN.deposits.tab, q: "", method_code: "", user: "",
+        from: "", to: "", min: "", max: "", page: 1
+      };
+      return renderAdminView();
+    }
+    if (action === "deposit-page") {
+      ADMIN.deposits.page = Math.max(1, Number(target.dataset.page) || 1);
       return renderAdminView();
     }
     if (action === "deposit-approve") {
@@ -1723,9 +2353,25 @@
       return renderAdminView();
     }
     if (action === "deposits-tab") {
-      ADMIN.deposits.tab = String(target.dataset.tab || "deposits") === "payment-methods"
-        ? "payment-methods"
-        : "deposits";
+      const next = String(target.dataset.tab || "deposits");
+      ADMIN.deposits.tab = ["payment-methods", "wallet"].includes(next) ? next : "deposits";
+      return renderAdminView();
+    }
+    if (action === "wallet-filter") {
+      ADMIN.wallet.q = String(($("walletQ") || {}).value || "");
+      ADMIN.wallet.kind = String(($("walletKind") || {}).value || "");
+      ADMIN.wallet.user = String(($("walletUser") || {}).value || "");
+      ADMIN.wallet.from = String(($("walletFrom") || {}).value || "");
+      ADMIN.wallet.to = String(($("walletTo") || {}).value || "");
+      ADMIN.wallet.page = 1;
+      return renderAdminView();
+    }
+    if (action === "wallet-reset") {
+      ADMIN.wallet = { q: "", kind: "", user: "", from: "", to: "", page: 1 };
+      return renderAdminView();
+    }
+    if (action === "wallet-page") {
+      ADMIN.wallet.page = Math.max(1, Number(target.dataset.page) || 1);
       return renderAdminView();
     }
     if (action === "payment-method-new") return openPaymentMethodDrawer("");
@@ -1756,10 +2402,15 @@
       ADMIN.orders.search = String(($("orderSearch") || {}).value || "");
       ADMIN.orders.from = String(($("orderFrom") || {}).value || "");
       ADMIN.orders.to = String(($("orderTo") || {}).value || "");
+      ADMIN.orders.page = 1;
       return renderAdminView();
     }
     if (action === "order-reset") {
-      ADMIN.orders = { status: "", user: "", service: "", search: "", from: "", to: "" };
+      ADMIN.orders = { status: "", user: "", service: "", search: "", from: "", to: "", page: 1 };
+      return renderAdminView();
+    }
+    if (action === "order-page") {
+      ADMIN.orders.page = Math.max(1, Number(target.dataset.page) || 1);
       return renderAdminView();
     }
     if (["order-cancel", "order-complete", "order-partial", "order-resend"].includes(action)) {
@@ -2042,6 +2693,7 @@
       }
       const menu = $("userDropdown");
       if (menu && !event.target.closest("#userMenuButton")) menu.classList.add("hidden");
+      if (!event.target.closest("#adminSearchWrap")) closeAdminSearch();
     });
 
     document.addEventListener("change", (event) => {
@@ -2060,11 +2712,34 @@
 
     document.addEventListener("input", (event) => {
       if (event.target.closest("#confirmFields")) renderConfirmHint();
+      if (event.target.id === "adminSearch") scheduleAdminSearch(event.target.value);
     });
 
     document.addEventListener("keydown", (event) => {
+      if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const tag = String((event.target.tagName || "")).toLowerCase();
+        const editing = ["input", "textarea", "select"].includes(tag) ||
+          event.target.isContentEditable;
+        if (!editing) {
+          const input = $("adminSearch");
+          if (input) {
+            event.preventDefault();
+            input.focus();
+            input.select();
+          }
+        }
+        return;
+      }
+      if (event.key === "Enter" && event.target.id === "adminSearch" &&
+          ADMIN.search.open && (ADMIN.search.flat || []).length) {
+        event.preventDefault();
+        openFirstSearchResult();
+        return;
+      }
       if (event.key !== "Escape") return;
-      if (!$("confirmModal").classList.contains("hidden")) closeConfirm(null);
+      if (ADMIN.search.open) {
+        closeAdminSearch();
+      } else if (!$("confirmModal").classList.contains("hidden")) closeConfirm(null);
       else if (!$("drawer").classList.contains("hidden")) closeDrawer();
     });
 

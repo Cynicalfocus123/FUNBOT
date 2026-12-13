@@ -2812,11 +2812,12 @@ async function loadWalletView() {
     const rows = wallet.transactions || [];
     txHost.innerHTML = rows.length
       ? '<table class="w-full min-w-[640px] text-left"><thead class="bg-slate-50/70 text-[10px] uppercase tracking-wide text-slate-400"><tr>' +
-        '<th class="px-4 py-2.5 font-semibold">Date</th><th class="px-4 py-2.5 font-semibold">Type</th>' +
+        '<th class="px-4 py-2.5 font-semibold">T-ID</th><th class="px-4 py-2.5 font-semibold">Date</th><th class="px-4 py-2.5 font-semibold">Type</th>' +
         '<th class="px-4 py-2.5 font-semibold">Amount</th><th class="px-4 py-2.5 font-semibold">Balance after</th>' +
         '<th class="px-4 py-2.5 font-semibold">Note</th></tr></thead><tbody>' +
         rows.map((tx) =>
           '<tr class="border-t border-slate-100 text-sm">' +
+          '<td class="px-4 py-3 font-mono text-xs font-bold text-slate-500">T-' + escapeHtml(tx.id) + "</td>" +
           '<td class="px-4 py-3 text-xs text-slate-500">' + escapeHtml(formatDate(tx.created_at)) + "</td>" +
           '<td class="px-4 py-3 font-medium text-[#0F172A]">' + escapeHtml(walletKindLabel(tx.kind)) + "</td>" +
           '<td class="px-4 py-3 font-semibold ' + (Number(tx.amount_cents) < 0 ? "text-rose-600" : "text-emerald-600") + '">' +
@@ -4466,7 +4467,9 @@ async function setupInvoice() {
   const monthCards = Array.from(months.entries()).map(([month, rows]) => {
     const total = rows.reduce((sum, tx) => sum + Number(tx.amount_cents || 0), 0);
     const items = rows.map((tx) =>
-      '<tr class="border-t border-slate-100"><td class="px-4 py-2.5 text-xs text-slate-500">' + escapeHtml(csDate(tx.created_at)) + "</td>" +
+      '<tr class="border-t border-slate-100">' +
+      '<td class="px-4 py-2.5 font-mono text-xs font-bold text-slate-500">T-' + escapeHtml(tx.id) + "</td>" +
+      '<td class="px-4 py-2.5 text-xs text-slate-500">' + escapeHtml(csDate(tx.created_at)) + "</td>" +
       '<td class="px-4 py-2.5 text-sm font-bold text-emerald-600">' + money(tx.amount_cents) + "</td>" +
       '<td class="px-4 py-2.5 text-[11px] text-slate-500">' + escapeHtml(tx.note || "deposit") + "</td>" +
       '<td class="px-4 py-2.5 text-[11px] text-slate-400">' + money(tx.balance_after_cents) + "</td></tr>"
@@ -4477,7 +4480,7 @@ async function setupInvoice() {
       '<span class="text-xs text-slate-500">' + rows.length + " deposit(s)</span>" +
       '<span class="ml-auto text-lg font-extrabold text-ink">' + money(total) + "</span></div>" +
       '<div class="-m-5 mt-2 overflow-x-auto"><table class="w-full min-w-[560px] text-left"><thead class="bg-slate-50/70 text-[10px] uppercase tracking-wide text-slate-400"><tr>' +
-      '<th class="px-4 py-2 font-semibold">Date</th><th class="px-4 py-2 font-semibold">Amount</th>' +
+      '<th class="px-4 py-2 font-semibold">T-ID</th><th class="px-4 py-2 font-semibold">Date</th><th class="px-4 py-2 font-semibold">Amount</th>' +
       '<th class="px-4 py-2 font-semibold">Note</th><th class="px-4 py-2 font-semibold">Balance after</th></tr></thead><tbody>' +
       items + "</tbody></table></div>"
     );

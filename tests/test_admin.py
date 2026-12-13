@@ -390,8 +390,11 @@ class AdminApiTests(unittest.TestCase):
 
         listed = self.get("admin", "/admin/deposits?status=pending")
         self.assertEqual(listed.status_code, 200, listed.text)
-        self.assertEqual([row["id"] for row in listed.json()], [deposit_id])
-        self.assertEqual(listed.json()[0]["username"], "alice")
+        listed_body = listed.json()
+        self.assertEqual([row["id"] for row in listed_body["deposits"]], [deposit_id])
+        self.assertEqual(listed_body["deposits"][0]["username"], "alice")
+        self.assertEqual(listed_body["total"], 1)
+        self.assertEqual(listed_body["counts"], {"pending": 1, "approved": 0, "rejected": 0})
 
         approved = self.post("admin", f"/admin/deposits/{deposit_id}/approve")
         self.assertEqual(approved.status_code, 200, approved.text)
@@ -414,7 +417,8 @@ class AdminApiTests(unittest.TestCase):
         self.assertEqual(self.count("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'deposit.approve'"), 1)
 
         self.assertEqual(
-            self.get("admin", "/admin/deposits?status=approved").json()[0]["id"], deposit_id
+            self.get("admin", "/admin/deposits?status=approved").json()["deposits"][0]["id"],
+            deposit_id,
         )
         self.assertEqual(self.get("admin", "/admin/deposits?status=nonsense").status_code, 422)
 
@@ -690,35 +694,39 @@ class AdminApiTests(unittest.TestCase):
 
         listing = self.get("admin", "/admin/orders")
         self.assertEqual(listing.status_code, 200, listing.text)
-        self.assertEqual(len(listing.json()), 2)
-        row = listing.json()[0]
+        listing_body = listing.json()
+        self.assertEqual(listing_body["total"], 2)
+        self.assertEqual(len(listing_body["orders"]), 2)
+        row = listing_body["orders"][0]
         self.assertEqual(row["username"], "alice")
         self.assertEqual(row["public_id"], second_id)
 
         self.assertEqual(
-            self.get("admin", "/admin/orders?user=alice").json()[0]["public_id"], second_id
+            self.get("admin", "/admin/orders?user=alice").json()["orders"][0]["public_id"], second_id
         )
-        self.assertEqual(self.get("admin", "/admin/orders?user=nobody").json(), [])
+        nobody = self.get("admin", "/admin/orders?user=nobody").json()
+        self.assertEqual(nobody["orders"], [])
+        self.assertEqual(nobody["total"], 0)
         self.assertEqual(
-            [r["public_id"] for r in self.get("admin", "/admin/orders?service=ig_followers").json()],
+            [r["public_id"] for r in self.get("admin", "/admin/orders?service=ig_followers").json()["orders"]],
             [second_id, first_id],
         )
         self.assertEqual(
-            [r["public_id"] for r in self.get("admin", f"/admin/orders?search={first_id}").json()],
+            [r["public_id"] for r in self.get("admin", f"/admin/orders?search={first_id}").json()["orders"]],
             [first_id],
         )
         self.assertEqual(
-            [r["public_id"] for r in self.get("admin", "/admin/orders?from=2000-01-01").json()],
+            [r["public_id"] for r in self.get("admin", "/admin/orders?from=2000-01-01").json()["orders"]],
             [second_id, first_id],
         )
-        self.assertEqual(self.get("admin", "/admin/orders?to=2000-01-01").json(), [])
-        self.assertEqual(self.get("admin", "/admin/orders?status=pending").json()[0]["public_id"], second_id)
+        self.assertEqual(self.get("admin", "/admin/orders?to=2000-01-01").json()["orders"], [])
+        self.assertEqual(self.get("admin", "/admin/orders?status=pending").json()["orders"][0]["public_id"], second_id)
         self.assertEqual(self.get("admin", "/admin/orders?status=nonsense").status_code, 422)
         self.assertEqual(
-            self.get("admin", "/admin/orders?limit=1").json()[0]["public_id"], second_id
+            self.get("admin", "/admin/orders?limit=1").json()["orders"][0]["public_id"], second_id
         )
         self.assertEqual(
-            self.get("admin", "/admin/orders?limit=1&offset=1").json()[0]["public_id"], first_id
+            self.get("admin", "/admin/orders?limit=1&offset=1").json()["orders"][0]["public_id"], first_id
         )
 
         before = self.balance()

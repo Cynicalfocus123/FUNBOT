@@ -197,6 +197,61 @@ def _as_int(row: Mapping[str, Any], key: str, default: int = 0) -> int:
     return int(value) if value is not None else default
 
 
+#: Every free-text admin filter is capped at this many characters.
+MAX_SEARCH_CHARS = 100
+
+
+def _clean_term(value: str | None) -> str:
+    """Trim a search value and cap its length (SQL injection is impossible:
+    every value below is a bound parameter)."""
+    return (value or "").strip()[:MAX_SEARCH_CHARS]
+
+
+def _escape_like(term: str) -> str:
+    """Escape ``%``, ``_`` and ``\\`` for a SQLite ``LIKE ... ESCAPE '\\'``."""
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _like(term: str, *, prefix: bool = False) -> str:
+    escaped = _escape_like(term)
+    return escaped + "%" if prefix else "%" + escaped + "%"
+
+
+def _order_id_query(term: str) -> str:
+    """``#abc123`` and ``abc123`` both mean the same order id."""
+    return term[1:] if term.startswith("#") else term
+
+
+def _strip_id_prefix(term: str, prefix: str) -> str:
+    if term[: len(prefix)].upper() == prefix.upper():
+        return term[len(prefix):]
+    return term
+
+
+def _payment_id_query(term: str) -> str:
+    """``F-10001`` and ``10001`` both mean the same payment id."""
+    return _strip_id_prefix(term, "F-")
+
+
+def _wallet_id_query(term: str) -> str:
+    """``T-42`` and ``42`` both mean the same wallet transaction id."""
+    return _strip_id_prefix(term, "T-")
+
+
+def _user_filter_clause(alias: str = "u") -> str:
+    """Case-insensitive partial match on username, email or public id."""
+    return (
+        f"({alias}.username LIKE ? ESCAPE '\\'"
+        f" OR {alias}.email LIKE ? ESCAPE '\\'"
+        f" OR {alias}.public_id LIKE ? ESCAPE '\\')"
+    )
+
+
+def _user_filter_params(term: str) -> list[str]:
+    pattern = _like(term)
+    return [pattern, pattern, pattern]
+
+
 async def _require_user(request: Request, public_id: str) -> Any:
     row = await request.app.state.db.fetchone(
         "SELECT * FROM users WHERE public_id = ?", (public_id,)
@@ -236,8 +291,10 @@ _USER_WITH_TOTALS = (
 
 
 _ORDER_WITH_USER = (
-    "SELECT o.*, u.public_id AS user_public_id, u.username AS username"
+    "SELECT o.*, u.public_id AS user_public_id, u.username AS username,"
+    " u.email AS email, s.name AS service_name"
     " FROM orders o LEFT JOIN users u ON u.id = o.user_id"
+    " LEFT JOIN services s ON s.code = o.service_code"
 )
 
 
@@ -245,9 +302,11 @@ def _order_payload(row: Mapping[str, Any]) -> dict[str, Any]:
     """Admin order view: public order fields plus the owning account."""
     return {
         "public_id": row["public_id"],
+        "short_id": "#" + str(row["public_id"])[:10],
         "status": row["status"],
         "platform": row["platform"],
         "service_code": row["service_code"],
+        "service_name": _row_get(row, "service_name") or row["service_code"],
         "target_url": row["target_url"],
         "target_id": row["target_id"],
         "target_kind": row["target_kind"],
@@ -265,6 +324,7 @@ def _order_payload(row: Mapping[str, Any]) -> dict[str, Any]:
         "external_ref": row["external_ref"],
         "user_public_id": _row_get(row, "user_public_id"),
         "username": _row_get(row, "username"),
+        "email": _row_get(row, "email"),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "completed_at": row["completed_at"],
@@ -363,13 +423,17 @@ def _price_rule_payload(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _deposit_payload(row: Mapping[str, Any]) -> dict[str, Any]:
+    amount_cents = int(row["amount_cents"])
+    bonus_cents = _as_int(row, "bonus_cents")
+    approved = row["status"] == "approved"
     return {
         "id": row["id"],
         "public_id": _row_get(row, "public_id"),
-        "amount_cents": row["amount_cents"],
+        "amount_cents": amount_cents,
         "method": row["method"],
         "method_code": _row_get(row, "method_code"),
-        "bonus_cents": _as_int(row, "bonus_cents"),
+        "bonus_cents": bonus_cents,
+        "added_cents": amount_cents + bonus_cents if approved else 0,
         "reference": row["reference"],
         "status": row["status"],
         "created_at": row["created_at"],
@@ -378,16 +442,69 @@ def _deposit_payload(row: Mapping[str, Any]) -> dict[str, Any]:
         "note": row["note"],
         "user_public_id": _row_get(row, "user_public_id"),
         "username": _row_get(row, "username"),
+        "email": _row_get(row, "email"),
     }
 
 
 _DEPOSIT_WITH_USER = (
     "SELECT d.*, u.public_id AS user_public_id, u.username AS username,"
+    " u.email AS email,"
     " a.username AS decided_by_username"
     " FROM deposit_requests d"
     " JOIN users u ON u.id = d.user_id"
     " LEFT JOIN users a ON a.id = d.decided_by"
 )
+
+
+def _wallet_payload(row: Mapping[str, Any]) -> dict[str, Any]:
+    """One wallet journal row with its customer-facing ``T-`` id."""
+    order_public_id = _row_get(row, "order_public_id")
+    return {
+        "id": row["id"],
+        "t_id": "T-" + str(row["id"]),
+        "user_public_id": _row_get(row, "user_public_id"),
+        "username": _row_get(row, "username"),
+        "email": _row_get(row, "email"),
+        "kind": row["kind"],
+        "amount_cents": int(row["amount_cents"]),
+        "balance_after_cents": int(row["balance_after_cents"]),
+        "order_id": row["order_id"],
+        "order_public_id": order_public_id,
+        "order_short_id": (
+            "#" + str(order_public_id)[:10] if order_public_id else None
+        ),
+        "note": row["note"],
+        "created_by": _row_get(row, "created_by_username"),
+        "created_by_user_id": row["created_by"],
+        "created_at": row["created_at"],
+    }
+
+
+_WALLET_WITH_USER = (
+    "SELECT w.*, u.public_id AS user_public_id, u.username AS username,"
+    " u.email AS email, o.public_id AS order_public_id,"
+    " c.username AS created_by_username"
+    " FROM wallet_transactions w"
+    " JOIN users u ON u.id = w.user_id"
+    " LEFT JOIN orders o ON o.id = w.order_id"
+    " LEFT JOIN users c ON c.id = w.created_by"
+)
+
+
+def _ticket_summary(row: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "ticket",
+        "public_id": row["public_id"],
+        "subject": row["subject"],
+        "category": row["category"],
+        "priority": row["priority"],
+        "status": row["status"],
+        "user_public_id": _row_get(row, "user_public_id"),
+        "username": _row_get(row, "username"),
+        "email": _row_get(row, "email"),
+        "order_public_id": _row_get(row, "order_public_id"),
+        "updated_at": row["updated_at"],
+    }
 
 
 def _refill_payload(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -418,7 +535,7 @@ _REFILL_WITH_ORDER = (
 @router.get("/users")
 async def list_users(
     request: Request,
-    search: str | None = None,
+    search: str | None = Query(default=None, max_length=MAX_SEARCH_CHARS),
     role: Role | None = None,
     user_status: UserStatus | None = Query(default=None, alias="status"),
     limit: int = Query(default=50, ge=1, le=500),
@@ -431,13 +548,10 @@ async def list_users(
     """
     clauses: list[str] = []
     params: list[Any] = []
-    term = (search or "").strip()
+    term = _clean_term(search)
     if term:
-        like = f"%{term}%"
-        clauses.append(
-            "(u.username LIKE ? OR u.email LIKE ? OR u.public_id LIKE ?)"
-        )
-        params.extend([like, like, like])
+        clauses.append(_user_filter_clause("u"))
+        params.extend(_user_filter_params(term))
     if role is not None:
         clauses.append("u.role = ?")
         params.append(role.value)
@@ -455,27 +569,94 @@ async def list_users(
 
 
 @router.get("/users/{public_id}")
-async def get_user(public_id: str, request: Request) -> dict[str, Any]:
-    """One account, its totals, the last 20 orders and the last 20 wallet rows."""
+async def get_user(
+    public_id: str,
+    request: Request,
+    tab: Literal["orders", "payments", "wallet", "tickets"] = "orders",
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> dict[str, Any]:
+    """One account plus one paginated tab of its records.
+
+    ``items``/``total``/``counts`` drive the drawer tabs (25 per page). The
+    legacy ``orders`` and ``wallet_transactions`` keys keep the last 20 rows so
+    older callers keep working.
+    """
     db = request.app.state.db
     row = await db.fetchone(
         f"{_USER_WITH_TOTALS} WHERE u.public_id = ? GROUP BY u.id", (public_id,)
     )
     if row is None:
         raise HTTPException(status_code=404, detail="user not found")
+    user_id = int(row["id"])
     orders = await db.fetchall(
         f"{_ORDER_WITH_USER} WHERE o.user_id = ? ORDER BY o.id DESC LIMIT 20",
-        (row["id"],),
+        (user_id,),
     )
     wallet = await db.fetchall(
         "SELECT * FROM wallet_transactions WHERE user_id = ? ORDER BY id DESC LIMIT 20",
-        (row["id"],),
+        (user_id,),
     )
+
+    counts_row = await db.fetchone(
+        "SELECT"
+        " (SELECT COUNT(*) FROM orders WHERE user_id = ?) AS orders,"
+        " (SELECT COUNT(*) FROM deposit_requests WHERE user_id = ?) AS payments,"
+        " (SELECT COUNT(*) FROM wallet_transactions WHERE user_id = ?) AS wallet,"
+        " (SELECT COUNT(*) FROM tickets WHERE user_id = ?) AS tickets",
+        (user_id, user_id, user_id, user_id),
+    )
+    counts = {
+        "orders": int(counts_row["orders"]),
+        "payments": int(counts_row["payments"]),
+        "wallet": int(counts_row["wallet"]),
+        "tickets": int(counts_row["tickets"]),
+    }
+
+    items: list[dict[str, Any]] = []
+    total = counts[tab]
+    if tab == "orders":
+        page = await db.fetchall(
+            f"{_ORDER_WITH_USER} WHERE o.user_id = ? ORDER BY o.id DESC"
+            " LIMIT ? OFFSET ?",
+            (user_id, limit, offset),
+        )
+        items = [_order_payload(entry) for entry in page]
+    elif tab == "payments":
+        page = await db.fetchall(
+            f"{_DEPOSIT_WITH_USER} WHERE d.user_id = ? ORDER BY d.id DESC"
+            " LIMIT ? OFFSET ?",
+            (user_id, limit, offset),
+        )
+        items = [_deposit_payload(entry) for entry in page]
+    elif tab == "wallet":
+        page = await db.fetchall(
+            f"{_WALLET_WITH_USER} WHERE w.user_id = ? ORDER BY w.id DESC"
+            " LIMIT ? OFFSET ?",
+            (user_id, limit, offset),
+        )
+        items = [_wallet_payload(entry) for entry in page]
+    else:
+        page = await db.fetchall(
+            "SELECT t.*, u.public_id AS user_public_id, u.username AS username,"
+            " u.email AS email, o.public_id AS order_public_id"
+            " FROM tickets t JOIN users u ON u.id = t.user_id"
+            " LEFT JOIN orders o ON o.id = t.order_id"
+            " WHERE t.user_id = ? ORDER BY t.updated_at DESC, t.id DESC"
+            " LIMIT ? OFFSET ?",
+            (user_id, limit, offset),
+        )
+        items = [_ticket_summary(entry) for entry in page]
+
     payload = _user_payload(row)
     payload["orders"] = [_order_payload(order) for order in orders]
     payload["wallet_transactions"] = [
         WalletTransactionView.from_row(entry).model_dump() for entry in wallet
     ]
+    payload["tab"] = tab
+    payload["items"] = items
+    payload["total"] = total
+    payload["counts"] = counts
     return payload
 
 
@@ -674,22 +855,348 @@ async def list_deposits(
     deposit_status: Literal["pending", "approved", "rejected"] | None = Query(
         default=None, alias="status"
     ),
+    q: str | None = Query(default=None, max_length=MAX_SEARCH_CHARS),
+    method_code: str | None = Query(default=None, max_length=64),
+    user: str | None = Query(default=None, max_length=MAX_SEARCH_CHARS),
+    from_: str | None = Query(default=None, alias="from"),
+    to: str | None = Query(default=None, max_length=100),
+    min_cents: int | None = Query(default=None, ge=0),
+    max_cents: int | None = Query(default=None, ge=0),
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
-) -> list[dict[str, Any]]:
-    """Deposit requests, newest first, optionally filtered by status."""
+) -> dict[str, Any]:
+    """Deposit requests: ``{deposits, total, counts}``.
+
+    ``q`` matches the payment id (``F-10001`` or ``10001``), username, email,
+    method name or transfer reference. ``counts`` are the per-status totals for
+    the same filters, ignoring the ``status`` filter itself.
+    """
     clauses: list[str] = []
     params: list[Any] = []
+
+    text = _clean_term(q)
+    if text:
+        parts: list[str] = []
+        search_params: list[Any] = []
+        payment_number = _payment_id_query(text)
+        if payment_number:
+            parts.append("d.public_id LIKE ? ESCAPE '\\'")
+            search_params.append(_like("F-" + payment_number, prefix=True))
+        parts.append(_user_filter_clause("u"))
+        search_params.extend(_user_filter_params(text))
+        parts.append("d.method LIKE ? ESCAPE '\\'")
+        search_params.append(_like(text))
+        parts.append("d.method_code LIKE ? ESCAPE '\\'")
+        search_params.append(_like(text))
+        parts.append("d.reference LIKE ? ESCAPE '\\'")
+        search_params.append(_like(text))
+        clauses.append("(" + " OR ".join(parts) + ")")
+        params.extend(search_params)
+
+    user_term = _clean_term(user)
+    if user_term:
+        clauses.append(_user_filter_clause("u"))
+        params.extend(_user_filter_params(user_term))
+    method = _clean_term(method_code)
+    if method:
+        clauses.append("d.method_code = ?")
+        params.append(method)
+    if from_:
+        clauses.append("d.created_at >= ?")
+        params.append(from_)
+    if to:
+        clauses.append("d.created_at <= ?")
+        params.append(to)
+    if min_cents is not None:
+        clauses.append("d.amount_cents >= ?")
+        params.append(min_cents)
+    if max_cents is not None:
+        clauses.append("d.amount_cents <= ?")
+        params.append(max_cents)
+    where_without_status = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+
+    count_params = list(params)
+    status_params: list[Any] = []
     if deposit_status is not None:
         clauses.append("d.status = ?")
-        params.append(deposit_status)
+        status_params.append(deposit_status)
     where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
-    params.extend([limit, offset])
+
+    counts_row = await request.app.state.db.fetchone(
+        "SELECT"
+        " COALESCE(SUM(CASE WHEN d.status = 'pending' THEN 1 ELSE 0 END), 0) AS pending,"
+        " COALESCE(SUM(CASE WHEN d.status = 'approved' THEN 1 ELSE 0 END), 0) AS approved,"
+        " COALESCE(SUM(CASE WHEN d.status = 'rejected' THEN 1 ELSE 0 END), 0) AS rejected"
+        " FROM deposit_requests d JOIN users u ON u.id = d.user_id"
+        f"{where_without_status}",
+        count_params,
+    )
+    count = await request.app.state.db.fetchone(
+        "SELECT COUNT(*) AS n FROM deposit_requests d"
+        " JOIN users u ON u.id = d.user_id"
+        f"{where}",
+        [*params, *status_params],
+    )
+    total = int(count["n"]) if count is not None else 0
     rows = await request.app.state.db.fetchall(
         f"{_DEPOSIT_WITH_USER}{where} ORDER BY d.id DESC LIMIT ? OFFSET ?",
+        [*params, *status_params, limit, offset],
+    )
+    return {
+        "deposits": [_deposit_payload(row) for row in rows],
+        "total": total,
+        "counts": {
+            "pending": int(counts_row["pending"]),
+            "approved": int(counts_row["approved"]),
+            "rejected": int(counts_row["rejected"]),
+        },
+    }
+
+
+@router.get("/deposits/{deposit_id}")
+async def get_deposit(deposit_id: int, request: Request) -> dict[str, Any]:
+    """One deposit request with the same fields as a list row."""
+    row = await request.app.state.db.fetchone(
+        f"{_DEPOSIT_WITH_USER} WHERE d.id = ?", (deposit_id,)
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="deposit not found")
+    return _deposit_payload(row)
+
+
+@router.get("/wallet-transactions")
+async def list_wallet_transactions(
+    request: Request,
+    q: str | None = Query(default=None, max_length=MAX_SEARCH_CHARS),
+    user: str | None = Query(default=None, max_length=MAX_SEARCH_CHARS),
+    kind: WalletKind | None = None,
+    from_: str | None = Query(default=None, alias="from"),
+    to: str | None = Query(default=None, max_length=100),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> dict[str, Any]:
+    """Wallet journal rows: ``{transactions, total}``.
+
+    ``q`` matches the ``T-`` id (with or without ``T-``), username, email or
+    note. Rows carry their linked order public id and the admin who created
+    them (when a wallet operation was manual).
+    """
+    clauses: list[str] = []
+    params: list[Any] = []
+    text = _clean_term(q)
+    if text:
+        parts: list[str] = []
+        search_params: list[Any] = []
+        wallet_number = _wallet_id_query(text)
+        if wallet_number:
+            if text[:2].upper() == "T-":
+                # "T-42" is a complete id, so it must not also match T-420.
+                parts.append("CAST(w.id AS TEXT) = ?")
+                search_params.append(wallet_number)
+            else:
+                parts.append("CAST(w.id AS TEXT) LIKE ? ESCAPE '\\'")
+                search_params.append(_like(wallet_number, prefix=True))
+                parts.append("CAST(w.id AS TEXT) = ?")
+                search_params.append(wallet_number)
+        parts.append(_user_filter_clause("u"))
+        search_params.extend(_user_filter_params(text))
+        parts.append("w.note LIKE ? ESCAPE '\\'")
+        search_params.append(_like(text))
+        clauses.append("(" + " OR ".join(parts) + ")")
+        params.extend(search_params)
+    user_term = _clean_term(user)
+    if user_term:
+        clauses.append(_user_filter_clause("u"))
+        params.extend(_user_filter_params(user_term))
+    if kind is not None:
+        clauses.append("w.kind = ?")
+        params.append(kind.value)
+    if from_:
+        clauses.append("w.created_at >= ?")
+        params.append(from_)
+    if to:
+        clauses.append("w.created_at <= ?")
+        params.append(to)
+    where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+    count = await request.app.state.db.fetchone(
+        "SELECT COUNT(*) AS n FROM wallet_transactions w"
+        " JOIN users u ON u.id = w.user_id"
+        f"{where}",
         params,
     )
-    return [_deposit_payload(row) for row in rows]
+    total = int(count["n"]) if count is not None else 0
+    rows = await request.app.state.db.fetchall(
+        f"{_WALLET_WITH_USER}{where} ORDER BY w.id DESC LIMIT ? OFFSET ?",
+        [*params, limit, offset],
+    )
+    return {
+        "transactions": [_wallet_payload(row) for row in rows],
+        "total": total,
+    }
+
+
+@router.get("/search")
+async def admin_search(
+    request: Request,
+    q: str = Query(min_length=2, max_length=MAX_SEARCH_CHARS),
+) -> dict[str, list[dict[str, Any]]]:
+    """One lookup box for every customer record, at most 8 rows per group.
+
+    The query is a bound parameter everywhere, with ``%``, ``_`` and ``\\``
+    escaped in each ``LIKE`` pattern. An exact id match is ordered first in its
+    group and flagged with ``exact``.
+    """
+    term = _clean_term(q)
+    empty: dict[str, list[dict[str, Any]]] = {
+        "users": [],
+        "orders": [],
+        "payments": [],
+        "wallet_transactions": [],
+        "tickets": [],
+    }
+    if len(term) < 2:
+        return empty
+    db = request.app.state.db
+    pattern = _like(term)
+    order_term = _order_id_query(term) or term
+    payment_number = _payment_id_query(term)
+    wallet_number = _wallet_id_query(term)
+
+    user_rows = await db.fetchall(
+        "SELECT * FROM users u"
+        f" WHERE {_user_filter_clause('u')}"
+        " ORDER BY CASE WHEN lower(u.public_id) = lower(?) THEN 0 ELSE 1 END,"
+        " u.id DESC LIMIT 8",
+        [*_user_filter_params(term), term],
+    )
+    users: list[dict[str, Any]] = []
+    for row in user_rows:
+        users.append(
+            {
+                "type": "user",
+                "public_id": row["public_id"],
+                "username": row["username"],
+                "email": row["email"],
+                "role": row["role"],
+                "status": row["status"],
+                "balance_cents": int(row["balance_cents"]),
+                "exact": row["public_id"].lower() == term.lower(),
+            }
+        )
+
+    order_parts = ["o.public_id LIKE ? ESCAPE '\\'"]
+    order_params: list[Any] = [_like(order_term, prefix=True)]
+    order_parts.append("s.name LIKE ? ESCAPE '\\'")
+    order_params.append(pattern)
+    order_parts.append("o.provider_ref LIKE ? ESCAPE '\\'")
+    order_params.append(pattern)
+    order_parts.append("u.username LIKE ? ESCAPE '\\'")
+    order_params.append(pattern)
+    order_parts.append("u.email LIKE ? ESCAPE '\\'")
+    order_params.append(pattern)
+    order_rows = await db.fetchall(
+        f"{_ORDER_WITH_USER} WHERE ({' OR '.join(order_parts)})"
+        " ORDER BY CASE WHEN lower(o.public_id) = lower(?) THEN 0 ELSE 1 END,"
+        " o.id DESC LIMIT 8",
+        [*order_params, order_term],
+    )
+    orders: list[dict[str, Any]] = []
+    for row in order_rows:
+        payload = _order_payload(row)
+        payload["type"] = "order"
+        payload["exact"] = str(row["public_id"]).lower() == order_term.lower()
+        orders.append(payload)
+
+    payment_parts = ["u.username LIKE ? ESCAPE '\\'", "u.email LIKE ? ESCAPE '\\'"]
+    payment_params: list[Any] = [pattern, pattern]
+    if payment_number:
+        payment_parts.append("d.public_id LIKE ? ESCAPE '\\'")
+        payment_params.append(_like("F-" + payment_number, prefix=True))
+    payment_parts.append("d.method LIKE ? ESCAPE '\\'")
+    payment_params.append(pattern)
+    payment_parts.append("d.reference LIKE ? ESCAPE '\\'")
+    payment_params.append(pattern)
+    payment_rows = await db.fetchall(
+        f"{_DEPOSIT_WITH_USER} WHERE ({' OR '.join(payment_parts)})"
+        " ORDER BY CASE WHEN lower(d.public_id) = lower(?) THEN 0 ELSE 1 END,"
+        " d.id DESC LIMIT 8",
+        [*payment_params, "F-" + payment_number],
+    )
+    payments: list[dict[str, Any]] = []
+    for row in payment_rows:
+        payload = _deposit_payload(row)
+        payload["type"] = "payment"
+        expected = ("F-" + payment_number).lower()
+        payload["exact"] = str(row["public_id"]).lower() in {
+            expected,
+            payment_number.lower(),
+        }
+        payments.append(payload)
+
+    wallet_parts = ["u.username LIKE ? ESCAPE '\\'", "u.email LIKE ? ESCAPE '\\'",
+                    "w.note LIKE ? ESCAPE '\\'"]
+    wallet_params: list[Any] = [pattern, pattern, pattern]
+    if wallet_number:
+        wallet_parts.append("CAST(w.id AS TEXT) LIKE ? ESCAPE '\\'")
+        wallet_params.append(_like(wallet_number, prefix=True))
+    wallet_rows = await db.fetchall(
+        f"{_WALLET_WITH_USER} WHERE ({' OR '.join(wallet_parts)})"
+        " ORDER BY CASE WHEN CAST(w.id AS TEXT) = ? THEN 0 ELSE 1 END,"
+        " w.id DESC LIMIT 8",
+        [*wallet_params, wallet_number],
+    )
+    wallet_transactions: list[dict[str, Any]] = []
+    for row in wallet_rows:
+        payload = _wallet_payload(row)
+        payload["type"] = "wallet_transaction"
+        payload["exact"] = wallet_number.isdigit() and str(row["id"]) == wallet_number
+        wallet_transactions.append(payload)
+
+    ticket_parts = [
+        "t.public_id LIKE ? ESCAPE '\\'",
+        "t.subject LIKE ? ESCAPE '\\'",
+        "u.username LIKE ? ESCAPE '\\'",
+        "u.email LIKE ? ESCAPE '\\'",
+    ]
+    ticket_params: list[Any] = [
+        _like(order_term, prefix=True), pattern, pattern, pattern,
+    ]
+    ticket_rows = await db.fetchall(
+        "SELECT t.*, u.public_id AS user_public_id, u.username AS username,"
+        " u.email AS email, o.public_id AS order_public_id"
+        " FROM tickets t JOIN users u ON u.id = t.user_id"
+        " LEFT JOIN orders o ON o.id = t.order_id"
+        f" WHERE ({' OR '.join(ticket_parts)})"
+        " ORDER BY CASE WHEN lower(t.public_id) = lower(?) THEN 0 ELSE 1 END,"
+        " t.updated_at DESC, t.id DESC LIMIT 8",
+        [*ticket_params, order_term],
+    )
+    tickets: list[dict[str, Any]] = []
+    for row in ticket_rows:
+        tickets.append(
+            {
+                "type": "ticket",
+                "public_id": row["public_id"],
+                "subject": row["subject"],
+                "category": row["category"],
+                "priority": row["priority"],
+                "status": row["status"],
+                "user_public_id": row["user_public_id"],
+                "username": row["username"],
+                "email": row["email"],
+                "order_public_id": row["order_public_id"],
+                "updated_at": row["updated_at"],
+                "exact": str(row["public_id"]).lower() == order_term.lower(),
+            }
+        )
+
+    return {
+        "users": users,
+        "orders": orders,
+        "payments": payments,
+        "wallet_transactions": wallet_transactions,
+        "tickets": tickets,
+    }
 
 
 @router.post("/deposits/{deposit_id}/approve")
@@ -1495,35 +2002,57 @@ async def patch_price_rule(
 async def list_admin_orders(
     request: Request,
     order_status: OrderStatus | None = Query(default=None, alias="status"),
-    user: str | None = None,
-    service: str | None = None,
-    search: str | None = None,
+    user: str | None = Query(default=None, max_length=MAX_SEARCH_CHARS),
+    service: str | None = Query(default=None, max_length=MAX_SEARCH_CHARS),
+    search: str | None = Query(default=None, max_length=MAX_SEARCH_CHARS),
     from_: str | None = Query(default=None, alias="from"),
     to: str | None = None,
     limit: int = Query(default=50, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
-) -> list[dict[str, Any]]:
-    """Cross-customer order list with owner and time-window filters."""
+) -> dict[str, Any]:
+    """Cross-customer order list: ``{orders, total}`` with owner/time filters.
+
+    ``user`` matches username, email or user public id, case-insensitive and
+    partial. ``search`` matches the order id with or without ``#`` (prefix),
+    the service name, the provider reference, the target and the owner.
+    """
     clauses: list[str] = []
     params: list[Any] = []
     if order_status is not None:
         clauses.append("o.status = ?")
         params.append(order_status.value)
-    term = (user or "").strip()
+    term = _clean_term(user)
     if term:
-        clauses.append("(u.public_id = ? OR u.username = ?)")
-        params.extend([term, term])
-    if service:
+        clauses.append(_user_filter_clause("u"))
+        params.extend(_user_filter_params(term))
+    service_term = _clean_term(service)
+    if service_term:
         clauses.append("o.service_code = ?")
-        params.append(service)
-    text = (search or "").strip()
+        params.append(service_term)
+    text = _clean_term(search)
     if text:
-        like = f"%{text}%"
-        clauses.append(
-            "(o.public_id LIKE ? OR o.target_url LIKE ? OR o.target_id LIKE ?"
-            " OR o.external_ref LIKE ?)"
-        )
-        params.extend([like, like, like, like])
+        parts: list[str] = []
+        search_params: list[Any] = []
+        order_id = _order_id_query(text)
+        if order_id:
+            parts.append("o.public_id LIKE ? ESCAPE '\\'")
+            search_params.append(_like(order_id, prefix=True))
+        parts.append("s.name LIKE ? ESCAPE '\\'")
+        search_params.append(_like(text))
+        parts.append("o.service_code LIKE ? ESCAPE '\\'")
+        search_params.append(_like(text))
+        parts.append("o.provider_ref LIKE ? ESCAPE '\\'")
+        search_params.append(_like(text))
+        parts.append("o.target_url LIKE ? ESCAPE '\\'")
+        search_params.append(_like(text))
+        parts.append("o.target_id LIKE ? ESCAPE '\\'")
+        search_params.append(_like(text))
+        parts.append("o.external_ref LIKE ? ESCAPE '\\'")
+        search_params.append(_like(text))
+        parts.append(_user_filter_clause("u"))
+        search_params.extend(_user_filter_params(text))
+        clauses.append("(" + " OR ".join(parts) + ")")
+        params.extend(search_params)
     if from_:
         clauses.append("o.created_at >= ?")
         params.append(from_)
@@ -1531,11 +2060,25 @@ async def list_admin_orders(
         clauses.append("o.created_at <= ?")
         params.append(to)
     where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
-    params.extend([limit, offset])
-    rows = await request.app.state.db.fetchall(
-        f"{_ORDER_WITH_USER}{where} ORDER BY o.id DESC LIMIT ? OFFSET ?", params
+    count = await request.app.state.db.fetchone(
+        "SELECT COUNT(*) AS n FROM orders o"
+        " LEFT JOIN users u ON u.id = o.user_id"
+        " LEFT JOIN services s ON s.code = o.service_code"
+        f"{where}",
+        params,
     )
-    return [_order_payload(row) for row in rows]
+    total = int(count["n"]) if count is not None else 0
+    rows = await request.app.state.db.fetchall(
+        f"{_ORDER_WITH_USER}{where} ORDER BY o.id DESC LIMIT ? OFFSET ?",
+        [*params, limit, offset],
+    )
+    return {"orders": [_order_payload(row) for row in rows], "total": total}
+
+
+@router.get("/orders/{public_id}")
+async def get_admin_order(public_id: str, request: Request) -> dict[str, Any]:
+    """One order with the same fields as a list row."""
+    return _order_payload(await _order_row(request, public_id))
 
 
 @router.post("/orders/{public_id}/cancel")

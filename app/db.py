@@ -531,6 +531,22 @@ CREATE INDEX IF NOT EXISTS ix_deposit_requests_method
     ON deposit_requests(method_code);
 """
 
+# Version 14 indexes the admin support-search paths. ``wallet_transactions``
+# and ``orders`` already have a ``created_at`` index from version 7, so only
+# the missing ones are added here. Additive only: no row changes.
+_DDL_V14 = """
+CREATE INDEX IF NOT EXISTS ix_deposit_requests_user
+    ON deposit_requests(user_id, id);
+CREATE INDEX IF NOT EXISTS ix_deposit_requests_created_at
+    ON deposit_requests(created_at);
+CREATE INDEX IF NOT EXISTS ix_orders_provider_ref
+    ON orders(provider_ref);
+CREATE INDEX IF NOT EXISTS ix_wallet_transactions_kind
+    ON wallet_transactions(kind, id);
+CREATE INDEX IF NOT EXISTS ix_tickets_created_at
+    ON tickets(created_at);
+"""
+
 # Ordered (version, DDL) pairs. Never edit an entry once it has shipped: append
 # a new version instead so deployed databases can catch up step by step.
 _MIGRATIONS: list[tuple[int, str]] = [
@@ -547,6 +563,7 @@ _MIGRATIONS: list[tuple[int, str]] = [
     (11, _DDL_V11),
     (12, _DDL_V12),
     (13, _DDL_V13),
+    (14, _DDL_V14),
 ]
 
 

@@ -116,6 +116,15 @@
 
           <span class="rounded-full bg-ink px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-white">Admin</span>
 
+          <div id="adminSearchWrap" class="relative ml-auto hidden w-full max-w-md sm:block">
+            <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-400"></i>
+            <input id="adminSearch" type="search" autocomplete="off"
+                   placeholder="Search any ID, user or email…"
+                   class="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2 pl-9 pr-9 text-sm text-slate-700 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50">
+            <kbd class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] text-slate-400">/</kbd>
+            <div id="adminSearchResults" class="absolute left-0 right-0 top-full z-[90] mt-2 hidden max-h-[70vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xl"></div>
+          </div>
+
           <div class="ml-auto flex items-center gap-2 sm:gap-2.5">
             <div class="relative">
               <button type="button" id="userMenuButton" data-action="user-menu" class="flex items-center gap-2 rounded-xl px-1.5 py-1.5 transition hover:bg-slate-50">
