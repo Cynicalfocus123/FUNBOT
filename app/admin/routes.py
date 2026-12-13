@@ -238,6 +238,16 @@ def _wallet_id_query(term: str) -> str:
     return _strip_id_prefix(term, "T-")
 
 
+def _numeric_id_query(term: str, prefix: str) -> str | None:
+    """The digits when ``term`` is ``42`` or ``<prefix>42``, else ``None``.
+
+    Used to rank an exact id match above rows that merely contain the same
+    digits in a username, email or note.
+    """
+    candidate = _strip_id_prefix(term, prefix)
+    return candidate if candidate.isdigit() else None
+
+
 def _user_filter_clause(alias: str = "u") -> str:
     """Case-insensitive partial match on username, email or public id."""
     return (
@@ -938,9 +948,18 @@ async def list_deposits(
         [*params, *status_params],
     )
     total = int(count["n"]) if count is not None else 0
+    payment_exact = _numeric_id_query(text, "F-")
+    order_by = "d.id DESC"
+    order_params: list[Any] = []
+    if payment_exact is not None:
+        order_by = (
+            "CASE WHEN lower(d.public_id) = lower(?) THEN 0 ELSE 1 END,"
+            " d.id DESC"
+        )
+        order_params.append("F-" + payment_exact)
     rows = await request.app.state.db.fetchall(
-        f"{_DEPOSIT_WITH_USER}{where} ORDER BY d.id DESC LIMIT ? OFFSET ?",
-        [*params, *status_params, limit, offset],
+        f"{_DEPOSIT_WITH_USER}{where} ORDER BY {order_by} LIMIT ? OFFSET ?",
+        [*params, *status_params, *order_params, limit, offset],
     )
     return {
         "deposits": [_deposit_payload(row) for row in rows],
@@ -1025,9 +1044,15 @@ async def list_wallet_transactions(
         params,
     )
     total = int(count["n"]) if count is not None else 0
+    wallet_exact = _numeric_id_query(text, "T-")
+    order_by = "w.id DESC"
+    order_params: list[Any] = []
+    if wallet_exact is not None:
+        order_by = "CASE WHEN w.id = ? THEN 0 ELSE 1 END, w.id DESC"
+        order_params.append(wallet_exact)
     rows = await request.app.state.db.fetchall(
-        f"{_WALLET_WITH_USER}{where} ORDER BY w.id DESC LIMIT ? OFFSET ?",
-        [*params, limit, offset],
+        f"{_WALLET_WITH_USER}{where} ORDER BY {order_by} LIMIT ? OFFSET ?",
+        [*params, *order_params, limit, offset],
     )
     return {
         "transactions": [_wallet_payload(row) for row in rows],
@@ -2068,9 +2093,20 @@ async def list_admin_orders(
         params,
     )
     total = int(count["n"]) if count is not None else 0
+    order_by = "o.id DESC"
+    order_params: list[Any] = []
+    if text:
+        # Every search term is checked against the id explicitly: when it is an
+        # id (with or without ``#``) the exact match comes first. For a service
+        # or username search the CASE is constant and changes nothing.
+        order_by = (
+            "CASE WHEN lower(o.public_id) = lower(?) THEN 0 ELSE 1 END,"
+            " o.id DESC"
+        )
+        order_params.append(_order_id_query(text))
     rows = await request.app.state.db.fetchall(
-        f"{_ORDER_WITH_USER}{where} ORDER BY o.id DESC LIMIT ? OFFSET ?",
-        [*params, limit, offset],
+        f"{_ORDER_WITH_USER}{where} ORDER BY {order_by} LIMIT ? OFFSET ?",
+        [*params, *order_params, limit, offset],
     )
     return {"orders": [_order_payload(row) for row in rows], "total": total}
 
