@@ -16,6 +16,8 @@ from .models import (
     OrderStatus,
     OrderView,
     OrdersPage,
+    PaymentMethodKind,
+    PaymentMethodView,
     RefillView,
     User,
     WalletPage,
@@ -26,6 +28,10 @@ from .queue_manager import QueueManager
 from .util import iso
 
 router = APIRouter(prefix="/me", tags=["me"])
+
+#: Existing rows are numbered from 10001 by the migration, so a new request
+#: takes the next free number above the current maximum.
+_DEPOSIT_ID_BASE = 10000
 
 
 def _client_ip(request: Request) -> str | None:
@@ -138,14 +144,49 @@ async def create_deposit(
             status_code=422,
             detail=f"minimum deposit is {settings.min_deposit_cents} cents",
         )
+    method_name = payload.method or ""
+    if payload.method_code:
+        method = await db.fetchone(
+            "SELECT * FROM payment_methods WHERE code = ?", (payload.method_code,)
+        )
+        if method is None:
+            raise HTTPException(status_code=422, detail="unknown payment method")
+        if not int(method["enabled"]):
+            raise HTTPException(
+                status_code=422, detail="this payment method is not available"
+            )
+        if method["kind"] != PaymentMethodKind.MANUAL.value:
+            raise HTTPException(
+                status_code=422,
+                detail="This payment method is not available yet",
+            )
+        if payload.amount_cents < int(method["min_cents"]):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"minimum for {method['name']} is "
+                    f"{int(method['min_cents'])} cents"
+                ),
+            )
+        method_name = method["name"]
     async with db.transaction() as conn:
+        async with conn.execute(
+            "SELECT COALESCE(MAX(CAST(SUBSTR(public_id, 3) AS INTEGER)), ?) AS current"
+            " FROM deposit_requests WHERE public_id LIKE 'F-%'",
+            (_DEPOSIT_ID_BASE,),
+        ) as cur:
+            current = await cur.fetchone()
+        public_id = f"F-{int(current['current'] or _DEPOSIT_ID_BASE) + 1}"
         cursor = await conn.execute(
-            "INSERT INTO deposit_requests (user_id, amount_cents, method, reference,"
-            " status, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO deposit_requests (user_id, amount_cents, method, method_code,"
+            " public_id, reference, status, bonus_cents, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)",
             (
                 user.id,
                 payload.amount_cents,
-                payload.method,
+                method_name,
+                payload.method_code,
+                public_id,
                 payload.reference,
                 "pending",
                 iso(),
@@ -167,3 +208,15 @@ async def my_deposits(
         (user.id,),
     )
     return [DepositView.from_row(row) for row in rows]
+
+
+@router.get("/payment-methods", response_model=list[PaymentMethodView])
+async def my_payment_methods(
+    request: Request, user: User = Depends(get_current_user)
+) -> list[PaymentMethodView]:
+    """Enabled payment methods, in the order the operator arranged them."""
+    db: Database = request.app.state.db
+    rows = await db.fetchall(
+        "SELECT * FROM payment_methods WHERE enabled = 1 ORDER BY sort_order, id"
+    )
+    return [PaymentMethodView.from_row(row) for row in rows]

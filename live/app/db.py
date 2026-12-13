@@ -492,6 +492,45 @@ ALTER TABLE orders ADD COLUMN api_key_id INTEGER NULL REFERENCES api_keys(id);
 CREATE INDEX IF NOT EXISTS ix_orders_api_key ON orders(api_key_id, id);
 """
 
+# Version 13 adds the admin-managed payment methods and links a deposit request
+# to one. ``kind='gateway'`` is stored but can never be enabled: no payment
+# gateway adapter exists yet, so only ``manual`` methods can be offered.
+# ``deposit_requests`` gains columns only; existing rows are numbered "F-…" so
+# every request has a stable customer-facing id from here on.
+_DDL_V13 = """
+CREATE TABLE IF NOT EXISTS payment_methods (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    code         TEXT NOT NULL UNIQUE,
+    name         TEXT NOT NULL,
+    description  TEXT,
+    icon         TEXT,
+    kind         TEXT NOT NULL CHECK (kind IN ('manual', 'gateway')),
+    min_cents    INTEGER NOT NULL CHECK (min_cents >= 1),
+    bonus_bps    INTEGER NOT NULL DEFAULT 0 CHECK (bonus_bps BETWEEN 0 AND 2000),
+    instructions TEXT,
+    enabled      INTEGER NOT NULL DEFAULT 0,
+    sort_order   INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+);
+
+INSERT OR IGNORE INTO payment_methods (code, name, description, icon, kind,
+    min_cents, bonus_bps, instructions, enabled, sort_order, created_at, updated_at)
+VALUES ('bank_transfer', 'Bank transfer', 'Checked by our team before it is added',
+    'fa-solid fa-building-columns', 'manual', 2500, 0,
+    'The admin has not added bank details yet.', 0, 0,
+    strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+
+ALTER TABLE deposit_requests ADD COLUMN public_id TEXT;
+ALTER TABLE deposit_requests ADD COLUMN method_code TEXT;
+ALTER TABLE deposit_requests ADD COLUMN bonus_cents INTEGER NOT NULL DEFAULT 0;
+UPDATE deposit_requests SET public_id = 'F-' || (10000 + id) WHERE public_id IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_deposit_requests_public_id
+    ON deposit_requests(public_id);
+CREATE INDEX IF NOT EXISTS ix_deposit_requests_method
+    ON deposit_requests(method_code);
+"""
+
 # Ordered (version, DDL) pairs. Never edit an entry once it has shipped: append
 # a new version instead so deployed databases can catch up step by step.
 _MIGRATIONS: list[tuple[int, str]] = [
@@ -507,6 +546,7 @@ _MIGRATIONS: list[tuple[int, str]] = [
     (10, _DDL_V10),
     (11, _DDL_V11),
     (12, _DDL_V12),
+    (13, _DDL_V13),
 ]
 
 

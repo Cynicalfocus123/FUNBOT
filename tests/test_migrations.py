@@ -85,7 +85,8 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
             await _table_columns(db, "deposit_requests"),
             {
                 "id", "user_id", "amount_cents", "method", "reference", "status",
-                "created_at", "decided_at", "decided_by", "note",
+                "created_at", "decided_at", "decided_by", "note", "public_id",
+                "method_code", "bonus_cents",
             },
         )
         self.assertEqual(

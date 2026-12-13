@@ -74,6 +74,12 @@ class StaticSiteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertIsInstance(response.json(), list)
 
+    def test_dashboard_uses_the_add_funds_page_not_a_deposit_modal(self) -> None:
+        response = self.client.get("/dashboard.html")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertNotIn('id="depositModal"', response.text)
+        self.assertIn('href="#add-funds"', response.text)
+
     def test_buy_page_builds_the_order_from_a_service_link_and_quantity(self) -> None:
         response = self.client.get("/service.html")
         self.assertEqual(response.status_code, 200, response.text)

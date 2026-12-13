@@ -82,6 +82,18 @@ class WalletKind(str, Enum):
     REFERRAL_COMMISSION = "referral_commission"
 
 
+class PaymentMethodKind(str, Enum):
+    """How a deposit is settled.
+
+    ``manual`` needs an operator to check the transfer; ``gateway`` is stored
+    for a future payment-gateway adapter but can never be enabled until one is
+    connected.
+    """
+
+    MANUAL = "manual"
+    GATEWAY = "gateway"
+
+
 class NotificationEvent(str, Enum):
     """Events that can be e-mailed to a customer or POSTed to a webhook."""
 
@@ -603,25 +615,42 @@ class WalletPage(BaseModel):
 
 
 class DepositCreate(BaseModel):
-    """Body of ``POST /me/deposits``."""
+    """Body of ``POST /me/deposits``.
+
+    ``method_code`` is optional so older clients that only send a free-text
+    ``method`` keep working. When it is given, the server resolves the method
+    row and stores its name in ``method``.
+    """
 
     amount_cents: int = Field(ge=1)
-    method: str = Field(min_length=1, max_length=64)
+    method: str | None = Field(default=None, max_length=64)
+    method_code: str | None = Field(default=None, max_length=64)
     reference: str | None = Field(default=None, max_length=128)
 
-    @field_validator("method", mode="before")
+    @field_validator("method", "method_code", mode="before")
     @classmethod
     def _strip_method(cls, value: Any) -> Any:
-        return value.strip() if isinstance(value, str) else value
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+    @model_validator(mode="after")
+    def _method_required(self) -> "DepositCreate":
+        if not self.method_code and not self.method:
+            raise ValueError("method or method_code is required")
+        return self
 
 
 class DepositView(BaseModel):
     """A deposit request as shown to its owner (no balance impact until approved)."""
 
     id: int
+    public_id: str | None
     amount_cents: int
     method: str
+    method_code: str | None
     reference: str | None
+    bonus_cents: int
     status: str
     created_at: str
     decided_at: str | None
@@ -631,13 +660,42 @@ class DepositView(BaseModel):
     def from_row(cls, row: Mapping[str, Any]) -> "DepositView":
         return cls(
             id=row["id"],
+            public_id=row["public_id"],
             amount_cents=row["amount_cents"],
             method=row["method"],
+            method_code=row["method_code"],
             reference=row["reference"],
+            bonus_cents=row["bonus_cents"],
             status=row["status"],
             created_at=row["created_at"],
             decided_at=row["decided_at"],
             note=row["note"],
+        )
+
+
+class PaymentMethodView(BaseModel):
+    """An enabled payment method as offered to customers."""
+
+    code: str
+    name: str
+    description: str | None
+    icon: str | None
+    kind: str
+    min_cents: int
+    bonus_bps: int
+    instructions: str | None
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any]) -> "PaymentMethodView":
+        return cls(
+            code=row["code"],
+            name=row["name"],
+            description=row["description"],
+            icon=row["icon"],
+            kind=row["kind"],
+            min_cents=row["min_cents"],
+            bonus_bps=row["bonus_bps"],
+            instructions=row["instructions"],
         )
 
 
@@ -727,6 +785,63 @@ class NoteRequest(BaseModel):
     @classmethod
     def _clean_note(cls, value: Any) -> Any:
         return _strip_text(value)
+
+
+class PaymentMethodCreateRequest(BaseModel):
+    """Body of ``POST /admin/payment-methods``.
+
+    A ``gateway`` method may be saved, but never enabled: there is no gateway
+    adapter yet, so the route refuses that combination with a 409.
+    """
+
+    code: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9_]+$")
+    name: str = Field(min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
+    icon: str | None = Field(default=None, max_length=100)
+    kind: PaymentMethodKind
+    min_cents: int = Field(ge=1)
+    bonus_bps: int = Field(default=0, ge=0, le=2000)
+    instructions: str | None = Field(default=None, max_length=4000)
+    enabled: bool = False
+    sort_order: int = 0
+
+    @field_validator("code", "name", "description", "icon", "instructions",
+                     mode="before")
+    @classmethod
+    def _clean_text(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value
+
+
+class PaymentMethodPatchRequest(BaseModel):
+    """Body of ``PATCH /admin/payment-methods/{code}``: every editable field.
+
+    Only the fields actually sent are applied. Enabling a ``gateway`` method is
+    rejected with a 409 by the route.
+    """
+
+    code: str | None = Field(default=None, min_length=1, max_length=64,
+                             pattern=r"^[a-z0-9_]+$")
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
+    icon: str | None = Field(default=None, max_length=100)
+    kind: PaymentMethodKind | None = None
+    min_cents: int | None = Field(default=None, ge=1)
+    bonus_bps: int | None = Field(default=None, ge=0, le=2000)
+    instructions: str | None = Field(default=None, max_length=4000)
+    enabled: bool | None = None
+    sort_order: int | None = None
+
+    @field_validator("code", "name", "description", "icon", "instructions",
+                     mode="before")
+    @classmethod
+    def _clean_text(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value
 
 
 class ServiceCreateRequest(BaseModel):

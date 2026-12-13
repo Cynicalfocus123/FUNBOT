@@ -15,7 +15,7 @@
     route: "overview",
     users: { search: "", role: "", status: "" },
     orders: { status: "", user: "", service: "", search: "", from: "", to: "" },
-    deposits: { status: "pending" },
+    deposits: { status: "pending", tab: "deposits" },
     services: { tab: "services", search: "", selected: new Set() },
     tickets: { status: "", priority: "", category: "", assigned: "", search: "", openId: "" },
     refills: { status: "pending" },
@@ -670,7 +670,34 @@
   }
 
   /* ------------------------------------------------------------- deposits */
+  function depositTabs(tab) {
+    const tabs = [
+      { key: "deposits", label: "Deposits" },
+      { key: "payment-methods", label: "Payment methods" }
+    ];
+    return '<div class="inline-flex flex-wrap gap-1 rounded-full bg-slate-100 p-1.5">' +
+      tabs.map((item) =>
+        '<button type="button" data-admin-action="deposits-tab" data-tab="' + item.key + '" class="rounded-full px-3.5 py-1.5 text-xs font-bold transition ' +
+        (item.key === tab ? "bg-white text-blue-600 shadow-sm" : "text-slate-500 hover:text-slate-700") + '">' +
+        escapeHtml(item.label) + "</button>"
+      ).join("") + "</div>";
+  }
+
+  function depositsHeader(tab) {
+    return (
+      '<header class="flex flex-wrap items-end gap-3"><div>' +
+      '<h1 class="text-xl font-extrabold tracking-tight text-ink sm:text-2xl">Deposits</h1>' +
+      '<p class="mt-1 text-sm text-slate-500">Approve payments and manage the methods customers can choose.</p></div>' +
+      '<div class="ml-auto">' + depositTabs(tab) + "</div></header>"
+    );
+  }
+
   async function viewDeposits(host) {
+    const tab = ADMIN.deposits.tab === "payment-methods" ? "payment-methods" : "deposits";
+    if (tab === "payment-methods") {
+      await viewPaymentMethods(host);
+      return;
+    }
     const query = new URLSearchParams({ limit: "200" });
     if (ADMIN.deposits.status) query.set("status", ADMIN.deposits.status);
     const deposits = await api.get("/admin/deposits?" + query.toString());
@@ -679,8 +706,11 @@
       tr([
         td('<span class="text-xs font-semibold text-ink">' + escapeHtml(deposit.username || "—") + "</span>" +
           '<span class="block text-[10px] text-slate-400">' + escapeHtml(shortId(deposit.user_public_id, 12)) + "</span>"),
+        td('<span class="text-xs font-semibold text-slate-600">' + escapeHtml(deposit.public_id || "—") + "</span>"),
         td('<span class="font-extrabold text-ink">' + money(deposit.amount_cents) + "</span>"),
         td(escapeHtml(label(deposit.method))),
+        td('<span class="text-xs font-semibold text-emerald-700">' +
+          (Number(deposit.bonus_cents) > 0 ? "+" + money(deposit.bonus_cents) : "—") + "</span>"),
         td('<span class="text-[11px] text-slate-500">' + escapeHtml(deposit.reference || "—") + "</span>"),
         td(pill(deposit.status, deposit.status)),
         td('<span class="text-[11px] text-slate-400">' + dt(deposit.created_at) + "</span>"),
@@ -697,8 +727,7 @@
 
     host.innerHTML =
       '<div class="space-y-5">' +
-      '<header><h1 class="text-xl font-extrabold tracking-tight text-ink sm:text-2xl">Deposits</h1>' +
-      '<p class="mt-1 text-sm text-slate-500">Approve a payment to credit the wallet, or reject it with a note.</p></header>' +
+      depositsHeader(tab) +
       card("Deposit requests",
         '<div class="flex flex-wrap items-end gap-2">' +
         '<label><span class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">Status</span>' +
@@ -707,10 +736,149 @@
         '<button type="button" data-admin-action="deposit-filter" class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700">Filter</button>' +
         "</div>" +
         '<div class="mt-4">' + (deposits.length
-          ? table(["User", "Amount", "Method", "Reference", "Status", "Requested", ""], rows)
+          ? table(["User", "Payment ID", "Amount", "Method", "Bonus", "Reference", "Status", "Requested", ""], rows)
           : emptyRow("No deposit requests for this filter.")) + "</div>",
         deposits.length + " request(s)") +
       "</div>";
+  }
+
+  async function viewPaymentMethods(host) {
+    const methods = await api.get("/admin/payment-methods");
+    const rows = methods.map((method) =>
+      tr([
+        td('<span class="block text-xs font-semibold text-ink">' + escapeHtml(method.name) + "</span>" +
+          '<span class="block font-mono text-[10px] text-slate-400">' + escapeHtml(method.code) + "</span>"),
+        td(pill(method.kind, method.kind === "gateway" ? "gateway (off)" : "manual")),
+        td(money(method.min_cents)),
+        td(Number(method.bonus_bps) > 0
+          ? '<span class="font-semibold text-emerald-700">+' + (Number(method.bonus_bps) / 100) + "%</span>"
+          : '<span class="text-slate-300">—</span>'),
+        td(pill(method.enabled ? "active" : "disabled", method.enabled ? "enabled" : "disabled")),
+        td(number(method.sort_order)),
+        td('<button type="button" data-admin-action="payment-method-toggle" data-code="' + escapeHtml(method.code) +
+          '" data-enabled="' + (method.enabled ? "1" : "0") + '" class="relative h-5 w-9 rounded-full transition ' +
+          (method.enabled ? "bg-emerald-500" : "bg-slate-300") + '"><span class="absolute top-0.5 h-4 w-4 rounded-full bg-white transition ' +
+          (method.enabled ? "left-4" : "left-0.5") + '"></span></button>'),
+        td('<button type="button" data-admin-action="payment-method-edit" data-code="' + escapeHtml(method.code) +
+          '" class="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">Edit</button>')
+      ])
+    );
+
+    host.innerHTML =
+      '<div class="space-y-5">' +
+      depositsHeader("payment-methods") +
+      card("Payment methods",
+        '<div class="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">' +
+        '<i class="fa-solid fa-triangle-exclamation text-amber-500"></i>' +
+        '<p class="min-w-0 flex-1 text-[11px] leading-relaxed text-amber-700">Gateway methods are saved for later, but they stay off until a payment gateway is connected. Only manual methods (for example a bank transfer) can be chosen by customers today.</p>' +
+        '<button type="button" data-admin-action="payment-method-new" class="shrink-0 rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white hover:bg-blue-700">New payment method</button>' +
+        "</div>" +
+        '<div class="mt-4">' + (methods.length
+          ? table(["Method", "Kind", "Minimum", "Bonus", "State", "Sort", "On", ""], rows, { width: "min-w-[880px]" })
+          : emptyRow("No payment methods yet.")) + "</div>",
+        methods.length + " method(s)") +
+      "</div>";
+  }
+
+  function paymentMethodDrawerField(item) {
+    if (item.type === "textarea") {
+      return field(item.label,
+        '<textarea id="' + item.id + '" rows="5" class="' + FIELD_CLASS + '" placeholder="' +
+        escapeHtml(item.placeholder || "") + '">' + escapeHtml(item.value == null ? "" : item.value) + "</textarea>",
+        item.hint);
+    }
+    if (item.type === "select") {
+      return selectField(item.id, item.label, item.options, item.value);
+    }
+    if (item.type === "checkbox") {
+      return '<label class="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-600">' +
+        '<input id="' + item.id + '" type="checkbox"' + (item.checked ? " checked" : "") +
+        ' class="h-4 w-4 rounded border-slate-300 text-blue-600">' + escapeHtml(item.label) + "</label>";
+    }
+    return inputField(item.id, item.label, {
+      type: item.type || "text",
+      value: item.value == null ? "" : item.value,
+      min: item.min,
+      max: item.max,
+      step: item.step,
+      placeholder: item.placeholder,
+      hint: item.hint
+    });
+  }
+
+  async function openPaymentMethodDrawer(code) {
+    openDrawer(code ? "Edit payment method" : "New payment method", busy("Loading…"), "");
+    try {
+      let method = null;
+      if (code) {
+        const methods = await api.get("/admin/payment-methods");
+        method = methods.find((item) => item.code === code);
+        if (!method) throw { status: 404, message: "payment method not found" };
+      }
+      const value = (field) => (method && method[field] != null ? method[field] : "");
+      const fields = [
+        { id: "pm_code", label: "Code", value: method ? method.code : "", placeholder: "bank_transfer", hint: "Lowercase letters, digits and _." },
+        { id: "pm_name", label: "Name", value: method ? method.name : "", placeholder: "Bank transfer" },
+        { id: "pm_description", label: "Description", value: method ? method.description : "", placeholder: "Checked by our team before it is added" },
+        { id: "pm_icon", label: "Font Awesome icon", value: method ? method.icon : "", placeholder: "fa-solid fa-building-columns", hint: "A Font Awesome class, for example fa-solid fa-building-columns." },
+        { id: "pm_kind", type: "select", label: "Kind", value: method ? method.kind : "manual", options: [
+          { value: "manual", label: "Manual" },
+          { value: "gateway", label: "Gateway (stays off until connected)" }
+        ] },
+        { id: "pm_min_cents", label: "Minimum (cents)", type: "number", min: 1, value: method ? method.min_cents : 2500 },
+        { id: "pm_bonus_bps", label: "Bonus (basis points)", type: "number", min: 0, max: 2000, value: method ? method.bonus_bps : 0, hint: "500 = 5% added after approval. Maximum 2000." },
+        { id: "pm_instructions", type: "textarea", label: "Instructions", value: method ? method.instructions : "", placeholder: "Bank name, account number, account holder…", hint: "Shown to the customer after Continue. Line breaks are kept." },
+        { id: "pm_sort_order", label: "Sort order", type: "number", value: method ? method.sort_order : 0 },
+        { id: "pm_enabled", type: "checkbox", label: "Enabled", checked: !!(method && method.enabled) }
+      ];
+      openDrawer(
+        code ? "Edit " + (method.name || method.code) : "New payment method",
+        '<div class="space-y-3">' +
+        '<div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-700">Gateway methods stay off until a payment gateway is connected, so enabling one is refused.</div>' +
+        fields.map((item) => paymentMethodDrawerField(item)).join("") +
+        "</div>",
+        '<button type="button" data-drawer-close class="flex-1 rounded-xl border border-slate-200 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>' +
+        '<button type="button" data-admin-action="payment-method-save" data-code="' + escapeHtml(code || "") +
+        '" data-create="' + (code ? "0" : "1") + '" class="flex-1 rounded-xl bg-blue-600 py-2.5 text-sm font-bold text-white hover:bg-blue-700">Save payment method</button>'
+      );
+    } catch (err) {
+      openDrawer("Payment method", errorBox(err), "");
+    }
+  }
+
+  async function savePaymentMethodDrawer(code, isNew) {
+    const numeric = (id, fallback) => {
+      const node = $(id);
+      if (!node) return fallback;
+      const text = String(node.value || "").trim();
+      if (text === "") return fallback;
+      const value = Number(text);
+      return Number.isFinite(value) ? value : fallback;
+    };
+    const body = {
+      code: String(($("pm_code") || {}).value || "").trim(),
+      name: String(($("pm_name") || {}).value || "").trim(),
+      description: String(($("pm_description") || {}).value || "").trim() || null,
+      icon: String(($("pm_icon") || {}).value || "").trim() || null,
+      kind: String(($("pm_kind") || {}).value || "manual"),
+      min_cents: numeric("pm_min_cents", 0),
+      bonus_bps: numeric("pm_bonus_bps", 0),
+      instructions: String(($("pm_instructions") || {}).value || "").trim() || null,
+      enabled: !!($("pm_enabled") && $("pm_enabled").checked),
+      sort_order: numeric("pm_sort_order", 0)
+    };
+    try {
+      if (isNew) {
+        await api.post("/admin/payment-methods", body);
+      } else {
+        await api.patch("/admin/payment-methods/" + encodeURIComponent(code), body);
+      }
+      closeDrawer();
+      toast("Payment method saved.", "success");
+      renderAdminView();
+    } catch (err) {
+      toast(errorText(err), "error");
+    }
   }
 
   /* --------------------------------------------------------------- orders */
@@ -1549,6 +1717,33 @@
       try {
         await api.post("/admin/deposits/" + target.dataset.id + "/reject", { note: values.note });
         toast("Deposit rejected.", "success");
+      } catch (err) {
+        toast(errorText(err), "error");
+      }
+      return renderAdminView();
+    }
+    if (action === "deposits-tab") {
+      ADMIN.deposits.tab = String(target.dataset.tab || "deposits") === "payment-methods"
+        ? "payment-methods"
+        : "deposits";
+      return renderAdminView();
+    }
+    if (action === "payment-method-new") return openPaymentMethodDrawer("");
+    if (action === "payment-method-edit") return openPaymentMethodDrawer(String(target.dataset.code || ""));
+    if (action === "payment-method-save") {
+      return savePaymentMethodDrawer(
+        String(target.dataset.code || ""),
+        target.dataset.create === "1"
+      );
+    }
+    if (action === "payment-method-toggle") {
+      const enabled = target.dataset.enabled !== "1";
+      try {
+        await api.patch(
+          "/admin/payment-methods/" + encodeURIComponent(target.dataset.code),
+          { enabled: enabled }
+        );
+        toast("Payment method " + (enabled ? "enabled" : "disabled") + ".", "success");
       } catch (err) {
         toast(errorText(err), "error");
       }

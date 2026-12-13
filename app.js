@@ -822,7 +822,7 @@ async function initServicePage() {
       toast("Not enough balance.", "error");
       return;
     }
-    formError.innerHTML = 'Not enough balance. <a href="dashboard.html#wallet" class="font-bold underline">Add funds</a>';
+    formError.innerHTML = 'Not enough balance. <a href="dashboard.html#add-funds" class="font-bold underline">Add funds</a>';
     formError.classList.remove("hidden");
   }
 
@@ -1267,6 +1267,7 @@ const VIEW_TITLES = {
   orders: "Orders",
   services: "Browse Services",
   "new-order": "New Order",
+  "add-funds": "Add Funds",
   wallet: "Wallet",
   affiliate: "Affiliate Program",
   invoice: "Invoice",
@@ -1328,6 +1329,9 @@ function bindChrome() {
   window.addEventListener("hashchange", renderView);
 
   document.addEventListener("click", (e) => {
+    if (!e.target.closest("[data-fund-picker]") && $("fundMethodPanel")) {
+      $("fundMethodPanel").classList.add("hidden");
+    }
     const target = e.target.closest("[data-action]");
     if (!target) {
       const menu = $("userDropdown");
@@ -1351,7 +1355,7 @@ function bindChrome() {
       if ($("userDropdown")) $("userDropdown").classList.toggle("hidden");
     }
     if (action === "logout") logout();
-    if (action === "deposit") openDepositModal();
+    if (action === "deposit") location.hash = "#add-funds";
     if (action === "wallet-view") {
       if ($("userDropdown")) $("userDropdown").classList.add("hidden");
       location.hash = "#wallet";
@@ -1467,9 +1471,10 @@ async function renderView() {
   const route = currentRoute();
   const host = $("view");
   if (!host) return;
+  const activeRoute = route === "add-funds/history" ? "add-funds" : route;
 
   document.querySelectorAll("[data-view]").forEach((link) => {
-    const active = link.dataset.view === route;
+    const active = link.dataset.view === activeRoute;
     link.classList.toggle("bg-blue-50", active);
     link.classList.toggle("text-blue-600", active);
     link.classList.toggle("font-semibold", active);
@@ -1494,6 +1499,13 @@ async function renderView() {
   } else if (route === "new-order") {
     host.innerHTML = newOrderView();
     await setupNewOrder();
+  } else if (route === "add-funds" || route === "add-funds/history") {
+    if (route === "add-funds/history") stateFunds.tab = "history";
+    else stateFunds.tab = "add";
+    stateFunds.step = "amount";
+    stateFunds.historyError = null;
+    host.innerHTML = addFundsView();
+    await setupAddFunds();
   } else if (route === "wallet") {
     host.innerHTML = walletView();
     await loadWalletView();
@@ -1519,7 +1531,7 @@ async function renderView() {
     await loadOrders();
   }
   window.scrollTo(0, 0);
-  if ($("pageCrumb")) $("pageCrumb").textContent = VIEW_TITLES[route] || "Orders";
+  if ($("pageCrumb")) $("pageCrumb").textContent = VIEW_TITLES[activeRoute] || "Orders";
 }
 
 /* ------------------------------------------------------------------ orders */
@@ -2835,72 +2847,669 @@ async function loadWalletView() {
   }
 }
 
-/* --------------------------------------------------------------- deposit UI */
-async function openDepositModal() {
-  const modal = $("depositModal");
-  if (!modal) return;
-  await loadWalletData().catch(() => {});
-  if ($("noBalanceCard")) $("noBalanceCard").textContent = money(WALLET.balance_cents);
-  if ($("noBalance")) $("noBalance").textContent = money(WALLET.balance_cents);
-  if ($("bulkBalance")) $("bulkBalance").textContent = money(WALLET.balance_cents);
-  const error = $("depositError");
-  if (error) {
-    error.textContent = "";
-    error.classList.add("hidden");
+/* ------------------------------------------------------- add funds (task 20) */
+/* Every amount here is integer cents. The input is parsed as a decimal string
+   so values such as "10.005" are rejected instead of silently rounded. */
+const FUND_STATUS = {
+  pending: { label: "Pending", className: "bg-amber-50 text-amber-700 ring-amber-200" },
+  approved: { label: "Completed", className: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
+  rejected: { label: "Rejected", className: "bg-rose-50 text-rose-700 ring-rose-200" }
+};
+const FUND_FILTERS = [
+  { key: "all", label: "All" },
+  { key: "completed", label: "Completed" },
+  { key: "pending", label: "Pending" },
+  { key: "rejected", label: "Rejected" }
+];
+const FUND_CHIP_VALUES = [1000, 2500, 5000, 10000];
+const stateFunds = {
+  tab: "add",
+  methods: null,
+  methodsError: null,
+  methodsLoading: false,
+  method: null,
+  step: "amount",
+  sending: false,
+  history: null,
+  historyError: null,
+  filter: "all",
+  search: ""
+};
+
+function fundDate(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  const month = date.toLocaleString("en-US", { month: "short" });
+  const time = date.toLocaleTimeString("en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  });
+  return date.getDate() + " " + month + " " + date.getFullYear() + ", " + time;
+}
+
+function fundAmountCents(raw) {
+  const text = String(raw == null ? "" : raw).trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(text)) return null;
+  const parts = text.split(".");
+  const cents = Number(parts[0]) * 100 + Number(((parts[1] || "") + "00").slice(0, 2));
+  return Number.isSafeInteger(cents) && cents > 0 ? cents : null;
+}
+
+function fundBonusLabel(bps) {
+  const percent = Number(bps) / 100;
+  return "+" + (Number.isInteger(percent) ? percent : percent.toFixed(2)) + "% bonus";
+}
+
+function fundBonusCents(amountCents, bps) {
+  return Math.floor((Number(amountCents) * Number(bps)) / 10000);
+}
+
+function fundStatusPill(status) {
+  const style = FUND_STATUS[String(status)] || {
+    label: titleCase(status),
+    className: "bg-slate-100 text-slate-600 ring-slate-200"
+  };
+  return '<span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 ring-inset ' +
+    style.className + '"><span class="h-1.5 w-1.5 rounded-full bg-current opacity-70"></span>' +
+    escapeHtml(style.label) + "</span>";
+}
+
+function fundMethodLine(method) {
+  const icon = escapeHtml(method.icon || "fa-solid fa-wallet");
+  return '<span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-blue-600"><i class="' + icon + '"></i></span>' +
+    '<span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-ink">' + escapeHtml(method.name) + "</span>" +
+    '<span class="block truncate text-[11px] text-slate-500">' + escapeHtml(method.description || "") +
+    " · min " + money(method.min_cents) + "</span></span>" +
+    (Number(method.bonus_bps) > 0
+      ? '<span class="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">' +
+        escapeHtml(fundBonusLabel(method.bonus_bps)) + "</span>"
+      : "");
+}
+
+function addFundsView() {
+  return (
+    '<div class="mx-auto max-w-6xl space-y-5">' +
+    '<header><h1 class="text-xl font-extrabold tracking-tight text-ink sm:text-2xl">Add Funds</h1>' +
+    '<p class="mt-1 text-sm text-slate-500">Top up your balance, then use it for any order.</p></header>' +
+    '<div class="inline-flex w-full gap-1 rounded-full bg-slate-200/60 p-1.5 sm:w-auto">' +
+    '<button type="button" data-fund-tab="add" class="flex-1 rounded-full px-6 py-2 text-sm font-bold transition sm:flex-none">Add Funds</button>' +
+    '<button type="button" data-fund-tab="history" class="flex-1 rounded-full px-6 py-2 text-sm font-bold transition sm:flex-none">Fund History</button>' +
+    "</div>" +
+    '<div id="fundAddPanel"></div>' +
+    '<div id="fundHistoryPanel" class="hidden"></div>' +
+    "</div>"
+  );
+}
+
+async function setupAddFunds() {
+  showFundsTab(stateFunds.tab);
+  document.querySelectorAll("[data-fund-tab]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const tab = button.dataset.fundTab === "history" ? "history" : "add";
+      showFundsTab(tab);
+      if (tab === "history") {
+        paintFundHistory();
+        loadFundHistory().then(paintFundHistory);
+      }
+    });
+  });
+
+  if (stateFunds.methods === null && !stateFunds.methodsLoading) {
+    stateFunds.methodsLoading = true;
+    paintFundAddPanel();
+    await loadFundMethods();
   }
-  const form = $("depositForm");
-  if (form) form.reset();
-  modal.classList.remove("hidden");
-  modal.classList.add("flex");
-  const amount = $("depositAmount");
-  if (amount) setTimeout(() => amount.focus(), 30);
+  paintFundAddPanel();
+
+  const historyPanel = $("fundHistoryPanel");
+  if (historyPanel) {
+    historyPanel.addEventListener("click", (event) => {
+      const filter = event.target.closest("[data-fund-filter]");
+      if (filter) {
+        stateFunds.filter = String(filter.dataset.fundFilter || "all");
+        paintFundFilterPills();
+        paintFundHistoryRows();
+        return;
+      }
+    });
+    historyPanel.addEventListener("input", (event) => {
+      if (event.target.id === "fundSearch") {
+        stateFunds.search = event.target.value;
+        paintFundHistoryRows();
+      }
+    });
+  }
+  if (stateFunds.tab === "history") {
+    paintFundHistory();
+    await loadFundHistory();
+    paintFundHistory();
+  }
 }
 
-function closeDepositModal() {
-  const modal = $("depositModal");
-  if (!modal) return;
-  modal.classList.add("hidden");
-  modal.classList.remove("flex");
+function showFundsTab(tab) {
+  stateFunds.tab = tab === "history" ? "history" : "add";
+  const addPanel = $("fundAddPanel");
+  const historyPanel = $("fundHistoryPanel");
+  if (addPanel) addPanel.classList.toggle("hidden", stateFunds.tab !== "add");
+  if (historyPanel) historyPanel.classList.toggle("hidden", stateFunds.tab !== "history");
+  document.querySelectorAll("[data-fund-tab]").forEach((button) => {
+    const active = button.dataset.fundTab === stateFunds.tab;
+    button.classList.toggle("bg-white", active);
+    button.classList.toggle("shadow-sm", active);
+    button.classList.toggle("text-blue-600", active);
+    button.classList.toggle("text-slate-600", !active);
+  });
+  const target = stateFunds.tab === "history" ? "#add-funds/history" : "#add-funds";
+  if (location.hash !== target) history.replaceState(null, "", target);
 }
 
-async function submitDeposit(event) {
-  event.preventDefault();
-  const error = $("depositError");
-  const amountInput = $("depositAmount");
-  const methodInput = $("depositMethod");
-  const referenceInput = $("depositReference");
-  const amount = Math.round(Number(amountInput.value) * 100);
-  if (!Number.isInteger(amount) || amount < 1) {
-    showDepositError("Enter a valid amount.");
+async function loadFundMethods() {
+  stateFunds.methodsLoading = true;
+  stateFunds.methodsError = null;
+  try {
+    const methods = await api.get("/me/payment-methods");
+    stateFunds.methods = Array.isArray(methods) ? methods : [];
+    if (stateFunds.method &&
+        !stateFunds.methods.some((method) => method.code === stateFunds.method.code)) {
+      stateFunds.method = null;
+    }
+  } catch (err) {
+    stateFunds.methods = null;
+    stateFunds.methodsError = err;
+  } finally {
+    stateFunds.methodsLoading = false;
+  }
+}
+
+function fundErrorCard(message, retryId) {
+  return (
+    '<div class="rounded-2xl border border-rose-200 bg-white p-8 text-center shadow-sm">' +
+    '<span class="mx-auto grid h-11 w-11 place-items-center rounded-2xl bg-rose-50 text-rose-500"><i class="fa-solid fa-triangle-exclamation"></i></span>' +
+    '<p class="mt-3 text-sm font-semibold text-ink">' + escapeHtml(message) + "</p>" +
+    '<button type="button" id="' + escapeHtml(retryId) + '" class="mt-4 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700">Retry</button>' +
+    "</div>"
+  );
+}
+
+function paintFundAddPanel() {
+  const host = $("fundAddPanel");
+  if (!host) return;
+  if (stateFunds.methodsLoading) {
+    host.innerHTML = '<div class="rounded-2xl border border-slate-200 bg-white px-4 py-10 text-center text-sm text-slate-400">Loading payment methods…</div>';
     return;
   }
-  const submit = $("depositSubmit");
-  if (submit) submit.disabled = true;
-  try {
-    await api.post("/me/deposits", {
-      amount_cents: amount,
-      method: methodInput.value,
-      reference: (referenceInput.value || "").trim() || null
+  if (stateFunds.methodsError) {
+    host.innerHTML = fundErrorCard("We could not load the payment methods.", "fundRetryMethods");
+    const retry = $("fundRetryMethods");
+    if (retry) {
+      retry.addEventListener("click", async () => {
+        stateFunds.methods = null;
+        stateFunds.methodsLoading = true;
+        paintFundAddPanel();
+        await loadFundMethods();
+        paintFundAddPanel();
+      });
+    }
+    return;
+  }
+  if (stateFunds.methods === null) {
+    host.innerHTML = '<div class="rounded-2xl border border-slate-200 bg-white px-4 py-10 text-center text-sm text-slate-400">Loading payment methods…</div>';
+    return;
+  }
+  if (!stateFunds.methods.length) {
+    host.innerHTML =
+      '<div class="rounded-2xl border border-slate-200/80 bg-white p-8 text-center shadow-sm">' +
+      '<span class="mx-auto grid h-11 w-11 place-items-center rounded-2xl bg-slate-100 text-slate-400"><i class="fa-solid fa-wallet"></i></span>' +
+      '<p class="mt-3 text-sm font-semibold text-ink">Adding funds is not available yet — contact support</p>' +
+      '<p class="mt-1 text-xs text-slate-500">Our team will let you know as soon as a payment method is enabled.</p>' +
+      '<a href="#support" class="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-blue-600">Open a ticket <i class="fa-solid fa-arrow-right text-[10px]"></i></a>' +
+      "</div>";
+    return;
+  }
+  if ($("fundAmount")) {
+    paintFundsForm();
+    return;
+  }
+  host.innerHTML = fundFormHtml();
+  bindFundForm();
+  paintFundsForm();
+}
+
+function fundFormHtml() {
+  return (
+    '<div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">' +
+    '<section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6">' +
+    '<span class="mb-1.5 block text-xs font-semibold text-slate-500">Payment method</span>' +
+    '<div class="relative" data-fund-picker>' +
+    '<button id="fundMethodButton" type="button" class="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left outline-none focus:border-blue-300 focus:ring-4 focus:ring-blue-50"></button>' +
+    '<div id="fundMethodPanel" class="absolute inset-x-0 z-20 mt-2 hidden overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"></div>' +
+    "</div>" +
+
+    '<div class="mt-4 rounded-xl border border-blue-100 bg-blue-50/50 p-4">' +
+    '<div class="flex items-center gap-2 text-xs font-bold text-ink"><i class="fa-solid fa-circle-info text-blue-500"></i>How it works</div>' +
+    '<ol id="fundSteps" class="mt-2 list-decimal space-y-1 pl-5 text-xs leading-relaxed text-slate-600"></ol>' +
+    "</div>" +
+
+    '<label class="mt-5 block"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Amount (USD)</span>' +
+    '<span class="relative block"><span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">$</span>' +
+    '<input id="fundAmount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" class="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-3 pl-8 pr-3 text-base font-bold text-ink outline-none placeholder:font-normal placeholder:text-slate-400 focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"></span></label>' +
+    '<p id="fundHint" class="mt-1.5 text-[11px] font-semibold"></p>' +
+    '<div id="fundChips" class="mt-3 grid grid-cols-4 gap-2"></div>' +
+
+    '<label class="mt-5 flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-slate-600">' +
+    '<input id="fundConfirm" type="checkbox" class="mt-0.5 h-4 w-4 accent-blue-600">' +
+    "I confirm this payment is mine and I am allowed to use this payment method.</label>" +
+
+    '<div id="fundError" class="mt-4 hidden rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600"></div>' +
+
+    '<div id="fundManual" class="mt-5 hidden rounded-2xl border border-blue-200 bg-blue-50/50 p-4">' +
+    '<h2 class="text-sm font-bold text-ink">Transfer instructions</h2>' +
+    '<p id="fundInstructions" class="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-700"></p>' +
+    '<label class="mt-4 block"><span class="mb-1.5 block text-xs font-semibold text-slate-500">Transfer reference</span>' +
+    '<input id="fundReference" type="text" maxlength="128" placeholder="Reference from your bank transfer" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-300 focus:ring-4 focus:ring-blue-50"></label>' +
+    '<button id="fundSubmit" type="button" class="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3.5 text-sm font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300">' +
+    '<i class="fa-solid fa-paper-plane text-xs"></i>Submit request</button></div>' +
+
+    '<button id="fundContinue" type="button" disabled class="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3.5 text-sm font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300">' +
+    '<i class="fa-solid fa-arrow-right text-xs"></i>Continue</button>' +
+    "</section>" +
+
+    '<aside class="space-y-4">' +
+    '<section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">' +
+    '<h2 class="text-sm font-bold text-ink">Summary</h2>' +
+    '<dl id="fundSummary" class="mt-3 space-y-2.5 text-sm"></dl>' +
+    "</section>" +
+    '<section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">' +
+    '<h2 class="text-sm font-bold text-ink">Payment not showing?</h2>' +
+    '<p class="mt-1 text-xs leading-relaxed text-slate-500">Check its status in Fund History first. If it still looks wrong, send us a ticket with the payment ID.</p>' +
+    '<a href="#support" class="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-blue-600">Open a ticket <i class="fa-solid fa-arrow-right text-[10px]"></i></a>' +
+    "</section></aside>" +
+    "</div>"
+  );
+}
+
+function bindFundForm() {
+  const button = $("fundMethodButton");
+  if (button) {
+    button.addEventListener("click", () => {
+      const panel = $("fundMethodPanel");
+      if (panel) panel.classList.toggle("hidden");
     });
-    closeDepositModal();
-    toast("Deposit request sent — it will appear after approval", "success");
-    await loadWalletData().catch(() => {});
-    if ($("noBalanceCard")) $("noBalanceCard").textContent = money(WALLET.balance_cents);
-    if ($("noBalance")) $("noBalance").textContent = money(WALLET.balance_cents);
-    if ($("bulkBalance")) $("bulkBalance").textContent = money(WALLET.balance_cents);
-    if (currentRoute() === "wallet") await loadWalletView();
-  } catch (err) {
-    showDepositError(errorText(err));
-  } finally {
-    if (submit) submit.disabled = false;
+  }
+  const panel = $("fundMethodPanel");
+  if (panel) {
+    panel.addEventListener("click", (event) => {
+      const option = event.target.closest("[data-fund-method]");
+      if (!option) return;
+      const code = String(option.dataset.fundMethod || "");
+      stateFunds.method = (stateFunds.methods || []).find((item) => item.code === code) || null;
+      stateFunds.step = "amount";
+      hideFundError();
+      panel.classList.add("hidden");
+      paintFundsForm();
+    });
+  }
+  const amount = $("fundAmount");
+  if (amount) {
+    amount.addEventListener("input", () => {
+      stateFunds.step = "amount";
+      paintFundsForm();
+    });
+  }
+  const confirm = $("fundConfirm");
+  if (confirm) {
+    confirm.addEventListener("change", () => {
+      stateFunds.step = "amount";
+      paintFundsForm();
+    });
+  }
+  const chips = $("fundChips");
+  if (chips) {
+    chips.addEventListener("click", (event) => {
+      const chip = event.target.closest("[data-fund-amount]");
+      if (!chip) return;
+      stateFunds.step = "amount";
+      if ($("fundAmount")) $("fundAmount").value = String(Number(chip.dataset.fundAmount) / 100);
+      paintFundsForm();
+    });
+  }
+  const continueButton = $("fundContinue");
+  if (continueButton) {
+    continueButton.addEventListener("click", () => {
+      if (!fundValidRequest()) return;
+      hideFundError();
+      stateFunds.step = "manual";
+      paintFundsForm();
+    });
+  }
+  const submit = $("fundSubmit");
+  if (submit) submit.addEventListener("click", submitFundRequest);
+}
+
+function fundValidRequest() {
+  const method = stateFunds.method;
+  const amountInput = $("fundAmount");
+  const amount = amountInput ? fundAmountCents(amountInput.value) : null;
+  const checked = !!($("fundConfirm") && $("fundConfirm").checked);
+  if (!method || amount == null || amount < Number(method.min_cents) || !checked) {
+    return null;
+  }
+  return { method: method, amount: amount };
+}
+
+function paintFundsForm() {
+  const method = stateFunds.method;
+  const amountInput = $("fundAmount");
+  const raw = amountInput ? amountInput.value : "";
+  const amount = fundAmountCents(raw);
+  const minimum = method ? Number(method.min_cents) : 0;
+  const request = fundValidRequest();
+  const valid = !!request;
+  const belowMinimum = method && raw !== "" && amount != null && amount < minimum;
+
+  if ($("fundMethodButton")) {
+    $("fundMethodButton").innerHTML = method
+      ? fundMethodLine(method) + '<i class="fa-solid fa-chevron-down shrink-0 text-[10px] text-slate-400"></i>'
+      : '<span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-400"><i class="fa-solid fa-wallet"></i></span>' +
+        '<span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-slate-400">Select a payment method</span>' +
+        '<span class="block text-[11px] text-slate-400">Choose how you want to pay</span></span>' +
+        '<i class="fa-solid fa-chevron-down shrink-0 text-[10px] text-slate-400"></i>';
+  }
+  if ($("fundMethodPanel")) {
+    $("fundMethodPanel").innerHTML = (stateFunds.methods || []).map((item) => {
+      const active = method && item.code === method.code;
+      return '<button type="button" data-fund-method="' + escapeHtml(item.code) +
+        '" class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left ' +
+        (active ? "bg-blue-50" : "hover:bg-slate-50") + '">' + fundMethodLine(item) + "</button>";
+    }).join("");
+  }
+
+  if ($("fundSteps")) {
+    const steps = method
+      ? [
+        "Enter the amount and press Continue to see our payment details.",
+        "Send the transfer and add your transfer reference.",
+        "We check it and add the money to your balance."
+      ]
+      : [
+        "Choose a payment method.",
+        "Enter the amount and tick the confirmation.",
+        "Press Continue and follow the payment details."
+      ];
+    $("fundSteps").innerHTML = steps.map((step) => "<li>" + escapeHtml(step) + "</li>").join("");
+  }
+
+  if ($("fundHint")) {
+    if (!method) {
+      $("fundHint").textContent = "Select a payment method to see its minimum.";
+      $("fundHint").style.color = "#2563eb";
+    } else if (raw !== "" && amount == null) {
+      $("fundHint").textContent = "Enter a valid amount with at most two decimals, e.g. 10.00.";
+      $("fundHint").style.color = "#e11d48";
+    } else if (belowMinimum) {
+      $("fundHint").textContent = "The minimum for " + method.name + " is " + money(minimum) + ".";
+      $("fundHint").style.color = "#e11d48";
+    } else {
+      $("fundHint").textContent = "Minimum " + money(minimum) + ".";
+      $("fundHint").style.color = "#2563eb";
+    }
+  }
+
+  if ($("fundChips")) {
+    const activeAmount = amount != null ? amount : 0;
+    $("fundChips").innerHTML = FUND_CHIP_VALUES.map((value) =>
+      '<button type="button" data-fund-amount="' + value + '" class="rounded-xl border py-2 text-xs font-bold transition ' +
+      (activeAmount === value
+        ? "border-blue-600 bg-blue-50 text-blue-600"
+        : "border-slate-200 text-slate-600 hover:border-blue-200") + '">' +
+      escapeHtml("$" + (value / 100)) + "</button>"
+    ).join("");
+  }
+
+  const payCents = request ? request.amount : 0;
+  const bonusCents = method && valid ? fundBonusCents(payCents, method.bonus_bps) : 0;
+  if ($("fundSummary")) {
+    $("fundSummary").innerHTML =
+      fundSummaryRow("You pay", money(payCents)) +
+      (method && Number(method.bonus_bps) > 0
+        ? fundSummaryRow("Bonus (" + escapeHtml(String(Number(method.bonus_bps) / 100)) + "%)", "+" + money(bonusCents), "text-emerald-600") +
+          '<p class="text-[11px] text-slate-400">The bonus is added to your balance after approval.</p>'
+        : "") +
+      '<div class="h-px bg-slate-100"></div>' +
+      fundSummaryRow("Current balance", money(WALLET.balance_cents)) +
+      '<div class="flex items-center justify-between gap-3 rounded-xl bg-amber-50 px-3 py-2.5">' +
+      '<dt class="text-xs font-semibold text-slate-600">New balance</dt>' +
+      '<dd class="text-lg font-extrabold text-amber-600">' + money(WALLET.balance_cents + payCents + bonusCents) + "</dd></div>";
+  }
+
+  if ($("fundContinue")) {
+    $("fundContinue").disabled = !valid || stateFunds.sending || stateFunds.step === "manual";
+    $("fundContinue").innerHTML = '<i class="fa-solid fa-arrow-right text-xs"></i>Continue' +
+      (valid ? " " + money(payCents) : "");
+    $("fundContinue").classList.toggle("hidden", stateFunds.step === "manual");
+  }
+  if ($("fundManual")) {
+    const manual = stateFunds.step === "manual";
+    $("fundManual").classList.toggle("hidden", !manual);
+    if (manual && $("fundInstructions")) {
+      $("fundInstructions").textContent = (method && method.instructions)
+        ? method.instructions
+        : "No payment details have been added for this method yet. Please contact support.";
+    }
+    if ($("fundSubmit")) {
+      $("fundSubmit").disabled = !valid || stateFunds.sending;
+      $("fundSubmit").innerHTML = stateFunds.sending
+        ? '<i class="fa-solid fa-spinner fa-spin text-xs"></i>Sending…'
+        : '<i class="fa-solid fa-paper-plane text-xs"></i>Submit request';
+    }
   }
 }
 
-function showDepositError(message) {
-  const error = $("depositError");
-  if (!error) return;
-  error.textContent = message;
-  error.classList.remove("hidden");
+function fundSummaryRow(label, value, valueClass) {
+  return '<div class="flex justify-between gap-3"><dt class="text-slate-500">' + escapeHtml(label) + "</dt>" +
+    '<dd class="font-semibold text-ink ' + (valueClass || "") + '">' + escapeHtml(value) + "</dd></div>";
+}
+
+function showFundError(message) {
+  const box = $("fundError");
+  if (!box) {
+    toast(message, "error");
+    return;
+  }
+  box.textContent = message;
+  box.classList.remove("hidden");
+}
+
+function hideFundError() {
+  const box = $("fundError");
+  if (!box) return;
+  box.textContent = "";
+  box.classList.add("hidden");
+}
+
+async function submitFundRequest() {
+  if (stateFunds.sending) return;
+  const valid = fundValidRequest();
+  if (!valid) return;
+  stateFunds.sending = true;
+  hideFundError();
+  paintFundsForm();
+  try {
+    const referenceInput = $("fundReference");
+    const reference = referenceInput ? String(referenceInput.value || "").trim() : "";
+    await api.post("/me/deposits", {
+      method_code: valid.method.code,
+      amount_cents: valid.amount,
+      reference: reference || null
+    });
+    stateFunds.sending = false;
+    stateFunds.step = "amount";
+    stateFunds.history = null;
+    if ($("fundAmount")) $("fundAmount").value = "";
+    if ($("fundConfirm")) $("fundConfirm").checked = false;
+    if ($("fundReference")) $("fundReference").value = "";
+    await loadWalletData().catch(() => {});
+    toast("Request sent — your balance updates after we check it", "success");
+    showFundsTab("history");
+    paintFundsForm();
+    await loadFundHistory();
+    paintFundHistory();
+  } catch (err) {
+    stateFunds.sending = false;
+    paintFundsForm();
+    showFundError(errorText(err));
+  }
+}
+
+async function loadFundHistory() {
+  if (stateFunds.history !== null) return;
+  stateFunds.historyError = null;
+  try {
+    const deposits = await api.get("/me/deposits");
+    stateFunds.history = Array.isArray(deposits) ? deposits : [];
+  } catch (err) {
+    stateFunds.historyError = err;
+  }
+}
+
+function fundFilterCounts() {
+  const rows = stateFunds.history || [];
+  const counts = { all: rows.length, completed: 0, pending: 0, rejected: 0 };
+  rows.forEach((deposit) => {
+    if (deposit.status === "approved") counts.completed += 1;
+    else if (deposit.status === "pending") counts.pending += 1;
+    else if (deposit.status === "rejected") counts.rejected += 1;
+  });
+  return counts;
+}
+
+function fundFilteredRows() {
+  const term = stateFunds.search.trim().toLowerCase();
+  return (stateFunds.history || [])
+    .slice()
+    .sort((a, b) => Number(b.id) - Number(a.id))
+    .filter((deposit) => {
+      if (stateFunds.filter === "completed" && deposit.status !== "approved") return false;
+      if (stateFunds.filter === "pending" && deposit.status !== "pending") return false;
+      if (stateFunds.filter === "rejected" && deposit.status !== "rejected") return false;
+      if (!term) return true;
+      return (String(deposit.public_id || "") + " " + String(deposit.method || ""))
+        .toLowerCase()
+        .includes(term);
+    });
+}
+
+function paintFundHistory() {
+  const host = $("fundHistoryPanel");
+  if (!host) return;
+  if (stateFunds.historyError) {
+    host.innerHTML = fundErrorCard("We could not load your payments.", "fundRetryHistory");
+    const retry = $("fundRetryHistory");
+    if (retry) {
+      retry.addEventListener("click", () => {
+        stateFunds.history = null;
+        paintFundHistory();
+        loadFundHistory().then(paintFundHistory);
+      });
+    }
+    return;
+  }
+  if (stateFunds.history === null) {
+    host.innerHTML = '<div class="rounded-2xl border border-slate-200 bg-white px-4 py-10 text-center text-sm text-slate-400">Loading payments…</div>';
+    return;
+  }
+  host.innerHTML =
+    '<section class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">' +
+    '<div class="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center">' +
+    '<div id="fundFilters" class="flex flex-wrap gap-1.5"></div>' +
+    '<input id="fundSearch" type="search" value="' + escapeHtml(stateFunds.search) + '" placeholder="Search payment ID or method…" class="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs outline-none focus:border-blue-300 sm:ml-auto sm:w-64">' +
+    "</div>" +
+    '<div id="fundHistoryRows"></div>' +
+    "</section>";
+  paintFundFilterPills();
+  paintFundHistoryRows();
+}
+
+function paintFundFilterPills() {
+  const host = $("fundFilters");
+  if (!host) return;
+  const counts = fundFilterCounts();
+  host.innerHTML = FUND_FILTERS.map((filter) => {
+    const active = stateFunds.filter === filter.key;
+    return '<button type="button" data-fund-filter="' + filter.key +
+      '" class="rounded-full px-3 py-1.5 text-xs font-semibold transition ' +
+      (active ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200") + '">' +
+      escapeHtml(filter.label) + ' <span class="opacity-70">' + whole(counts[filter.key] || 0) + "</span></button>";
+  }).join("");
+}
+
+function fundDepositMethod(deposit) {
+  const known = (stateFunds.methods || []).find((method) => method.code === deposit.method_code);
+  return {
+    icon: (known && known.icon) || "fa-solid fa-wallet",
+    name: deposit.method || (known && known.name) || "—"
+  };
+}
+
+function fundHistoryRowsHtml() {
+  const rows = fundFilteredRows();
+  if (!rows.length) {
+    return '<p class="p-12 text-center text-sm text-slate-500">No payments found.</p>';
+  }
+  const tableRows = rows.map((deposit) => {
+    const info = fundDepositMethod(deposit);
+    const rejectedNote = deposit.status === "rejected" && deposit.note
+      ? '<span class="mt-0.5 block text-[10px] font-normal text-rose-600">' + escapeHtml(deposit.note) + "</span>"
+      : "";
+    return '<tr class="text-sm align-top">' +
+      '<td class="px-4 py-3.5 text-xs font-bold text-slate-600">' + escapeHtml(deposit.public_id || "—") + rejectedNote + "</td>" +
+      '<td class="px-4 py-3.5 text-xs text-slate-500">' + escapeHtml(fundDate(deposit.created_at)) + "</td>" +
+      '<td class="px-4 py-3.5"><span class="inline-flex items-center gap-2 font-medium text-ink"><i class="' +
+      escapeHtml(info.icon) + '"></i>' + escapeHtml(info.name) + "</span></td>" +
+      '<td class="px-4 py-3.5 font-semibold text-ink">' + money(deposit.amount_cents) + "</td>" +
+      '<td class="px-4 py-3.5 text-emerald-700">' +
+      (Number(deposit.bonus_cents) > 0 ? "+" + money(deposit.bonus_cents) : "—") + "</td>" +
+      '<td class="px-4 py-3.5 font-bold text-ink">' +
+      (deposit.status === "approved"
+        ? money(Number(deposit.amount_cents) + Number(deposit.bonus_cents || 0))
+        : "—") + "</td>" +
+      '<td class="px-4 py-3.5">' + fundStatusPill(deposit.status) + "</td></tr>";
+  }).join("");
+
+  const cards = rows.map((deposit) => {
+    const info = fundDepositMethod(deposit);
+    return '<article class="border-t border-slate-100 p-4 first:border-t-0">' +
+      '<div class="flex items-center justify-between"><span class="text-xs font-bold text-slate-600">' +
+      escapeHtml(deposit.public_id || "—") + "</span>" + fundStatusPill(deposit.status) + "</div>" +
+      '<div class="mt-2 flex items-center justify-between gap-3">' +
+      '<span class="inline-flex min-w-0 items-center gap-2 text-sm font-medium text-ink"><i class="' +
+      escapeHtml(info.icon) + '"></i>' + escapeHtml(info.name) + "</span>" +
+      '<b class="text-sm text-ink">' + money(deposit.amount_cents) + "</b></div>" +
+      '<div class="mt-1 flex justify-between text-[11px] text-slate-500"><span>' + escapeHtml(fundDate(deposit.created_at)) + "</span>" +
+      '<span class="text-emerald-700">' +
+      (Number(deposit.bonus_cents) > 0 ? "+" + money(deposit.bonus_cents) + " bonus" : "") + "</span></div>" +
+      (deposit.status === "rejected" && deposit.note
+        ? '<p class="mt-1.5 text-[11px] text-rose-600">' + escapeHtml(deposit.note) + "</p>"
+        : "") +
+      "</article>";
+  }).join("");
+
+  return (
+    '<table class="hidden w-full text-left sm:table">' +
+    '<thead class="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500"><tr>' +
+    ["Payment ID", "Date", "Method", "Paid", "Bonus", "Added to balance", "Status"]
+      .map((header) => '<th class="px-4 py-3 font-semibold">' + header + "</th>").join("") +
+    "</tr></thead><tbody class=\"divide-y divide-slate-100\">" + tableRows + "</tbody></table>" +
+    '<div class="divide-y divide-slate-100 sm:hidden">' + cards + "</div>"
+  );
+}
+
+function paintFundHistoryRows() {
+  const host = $("fundHistoryRows");
+  if (!host) return;
+  host.innerHTML = fundHistoryRowsHtml();
 }
 
 /* ================================================ CUSTOMER ACCOUNT SECTIONS
@@ -3968,19 +4577,6 @@ document.addEventListener("DOMContentLoaded", () => {
       toast(demo.dataset.demo, "info");
     }
   });
-
-  document.addEventListener("click", (e) => {
-    const close = e.target.closest("[data-close-deposit]");
-    if (close) closeDepositModal();
-  });
-  const depositForm = $("depositForm");
-  if (depositForm) depositForm.addEventListener("submit", submitDeposit);
-  const depositModal = $("depositModal");
-  if (depositModal) {
-    depositModal.addEventListener("click", (e) => {
-      if (e.target === depositModal) closeDepositModal();
-    });
-  }
 
   if (page === "index") initIndex();
   if (page === "service") initServicePage();

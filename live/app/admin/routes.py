@@ -25,6 +25,9 @@ from ..models import (
     NoteRequest,
     OrderPartialRequest,
     OrderStatus,
+    PaymentMethodCreateRequest,
+    PaymentMethodKind,
+    PaymentMethodPatchRequest,
     PriceRuleCreateRequest,
     PriceRulePatchRequest,
     Role,
@@ -362,8 +365,11 @@ def _price_rule_payload(row: Mapping[str, Any]) -> dict[str, Any]:
 def _deposit_payload(row: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "id": row["id"],
+        "public_id": _row_get(row, "public_id"),
         "amount_cents": row["amount_cents"],
         "method": row["method"],
+        "method_code": _row_get(row, "method_code"),
+        "bonus_cents": _as_int(row, "bonus_cents"),
         "reference": row["reference"],
         "status": row["status"],
         "created_at": row["created_at"],
@@ -705,10 +711,23 @@ async def approve_deposit(
             raise HTTPException(
                 status_code=409, detail=f"deposit is already {row['status']}"
             )
+        # The bonus percentage is read at approval time: the operator may have
+        # changed it after the customer sent the request.
+        bonus_bps = 0
+        if row["method_code"]:
+            async with conn.execute(
+                "SELECT bonus_bps FROM payment_methods WHERE code = ?",
+                (row["method_code"],),
+            ) as cur:
+                method = await cur.fetchone()
+            if method is not None:
+                bonus_bps = int(method["bonus_bps"])
+        bonus_cents = (int(row["amount_cents"]) * bonus_bps) // 10000
+        public_id = row["public_id"] or f"#{deposit_id}"
         cursor = await conn.execute(
             "UPDATE deposit_requests SET status = 'approved', decided_at = ?,"
-            " decided_by = ? WHERE id = ? AND status = 'pending'",
-            (iso(), _actor_id(admin), deposit_id),
+            " decided_by = ?, bonus_cents = ? WHERE id = ? AND status = 'pending'",
+            (iso(), _actor_id(admin), bonus_cents, deposit_id),
         )
         if (cursor.rowcount or 0) == 0:
             raise HTTPException(status_code=409, detail="deposit is no longer pending")
@@ -720,6 +739,16 @@ async def approve_deposit(
             note=f"deposit approved #{deposit_id}",
             created_by=_actor_id(admin),
         )
+        if bonus_cents > 0:
+            # A separate journal row, in the same transaction as the credit.
+            balance_after = await wallet_apply(
+                conn,
+                int(row["user_id"]),
+                bonus_cents,
+                WalletKind.DEPOSIT,
+                note=f"Bonus for deposit {public_id}",
+                created_by=_actor_id(admin),
+            )
         await audit_record(
             conn,
             actor=_actor(admin),
@@ -729,7 +758,10 @@ async def approve_deposit(
             before={"status": "pending"},
             after={
                 "status": "approved",
+                "public_id": public_id,
                 "amount_cents": int(row["amount_cents"]),
+                "bonus_bps": bonus_bps,
+                "bonus_cents": bonus_cents,
                 "balance_cents": balance_after,
             },
             ip=_client_ip(request),
@@ -802,6 +834,190 @@ async def reject_deposit(
         f"{_DEPOSIT_WITH_USER} WHERE d.id = ?", (deposit_id,)
     )
     return _deposit_payload(decided)
+
+
+# --------------------------------------------------------------------------- #
+# Payment methods
+# --------------------------------------------------------------------------- #
+#: No payment gateway adapter exists yet, so enabling a gateway method is
+#: always refused until one is connected.
+_GATEWAY_NOT_CONNECTED = "No payment gateway is connected yet"
+
+_PAYMENT_METHOD_COLUMNS = (
+    "code", "name", "description", "icon", "kind", "min_cents", "bonus_bps",
+    "instructions", "enabled", "sort_order",
+)
+_BOOLEAN_PAYMENT_METHOD_FIELDS = frozenset({"enabled"})
+#: Payment-method columns that accept ``NULL``; the rest must keep a value.
+_NULLABLE_PAYMENT_METHOD_FIELDS = frozenset({"description", "icon", "instructions"})
+
+
+def _payment_method_payload(row: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "code": row["code"],
+        "name": row["name"],
+        "description": row["description"],
+        "icon": row["icon"],
+        "kind": row["kind"],
+        "min_cents": int(row["min_cents"]),
+        "bonus_bps": int(row["bonus_bps"]),
+        "instructions": row["instructions"],
+        "enabled": bool(row["enabled"]),
+        "sort_order": int(row["sort_order"]),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _payment_method_db_value(field: str, value: Any) -> Any:
+    if hasattr(value, "value"):  # PaymentMethodKind
+        return value.value
+    if field in _BOOLEAN_PAYMENT_METHOD_FIELDS and value is not None:
+        return int(bool(value))
+    return value
+
+
+def _gateway_is_enabled(kind: str, enabled: bool) -> bool:
+    return kind == PaymentMethodKind.GATEWAY.value and enabled
+
+
+async def _payment_method_row(request: Request, code: str) -> Any:
+    row = await request.app.state.db.fetchone(
+        "SELECT * FROM payment_methods WHERE code = ?", (code,)
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="payment method not found")
+    return row
+
+
+@router.get("/payment-methods")
+async def list_payment_methods(request: Request) -> list[dict[str, Any]]:
+    """Every payment method, enabled or not, in operator sort order."""
+    rows = await request.app.state.db.fetchall(
+        "SELECT * FROM payment_methods ORDER BY sort_order, id"
+    )
+    return [_payment_method_payload(row) for row in rows]
+
+
+@router.post("/payment-methods", status_code=201)
+async def create_payment_method(
+    payload: PaymentMethodCreateRequest,
+    request: Request,
+    admin: User | None = Depends(require_admin_access),
+) -> dict[str, Any]:
+    """Add a payment method. Gateway methods can be saved but not enabled."""
+    db = request.app.state.db
+    if _gateway_is_enabled(payload.kind.value, payload.enabled):
+        raise HTTPException(status_code=409, detail=_GATEWAY_NOT_CONNECTED)
+    values = payload.model_dump()
+    column_values = [
+        _payment_method_db_value(field, values[field])
+        for field in _PAYMENT_METHOD_COLUMNS
+    ]
+    columns = [*_PAYMENT_METHOD_COLUMNS, "created_at", "updated_at"]
+    now = iso()
+    try:
+        async with db.transaction() as conn:
+            await conn.execute(
+                f"INSERT INTO payment_methods ({', '.join(columns)})"
+                f" VALUES ({', '.join('?' for _ in columns)})",
+                [*column_values, now, now],
+            )
+            await audit_record(
+                conn,
+                actor=_actor(admin),
+                action="payment_method.create",
+                entity_type="payment_method",
+                entity_id=payload.code,
+                after={
+                    "code": payload.code,
+                    "name": payload.name,
+                    "kind": payload.kind.value,
+                    "min_cents": payload.min_cents,
+                    "bonus_bps": payload.bonus_bps,
+                    "enabled": payload.enabled,
+                    "sort_order": payload.sort_order,
+                },
+                ip=_client_ip(request),
+            )
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=f"payment method {payload.code} already exists",
+        ) from exc
+    return _payment_method_payload(await _payment_method_row(request, payload.code))
+
+
+@router.patch("/payment-methods/{code}")
+async def patch_payment_method(
+    code: str,
+    payload: PaymentMethodPatchRequest,
+    request: Request,
+    admin: User | None = Depends(require_admin_access),
+) -> dict[str, Any]:
+    """Change any field of a payment method; there is no delete endpoint."""
+    db = request.app.state.db
+    existing = await _payment_method_row(request, code)
+    changes = {
+        field: value
+        for field, value in payload.model_dump(exclude_unset=True).items()
+        if field in _PAYMENT_METHOD_COLUMNS
+    }
+    if "code" in changes and changes["code"] != code:
+        # Deposit requests point at the code, so renaming it would lose the
+        # bonus on their approval. Add a new method and disable this one instead.
+        raise HTTPException(
+            status_code=422,
+            detail="the code of a payment method cannot be changed",
+        )
+    changes.pop("code", None)
+    if not changes:
+        return _payment_method_payload(existing)
+    for field, value in changes.items():
+        if value is None and field not in _NULLABLE_PAYMENT_METHOD_FIELDS:
+            raise HTTPException(status_code=422, detail=f"{field} cannot be null")
+    merged_kind = (
+        changes["kind"].value if "kind" in changes else existing["kind"]
+    )
+    merged_enabled = (
+        bool(changes["enabled"]) if "enabled" in changes
+        else bool(existing["enabled"])
+    )
+    if _gateway_is_enabled(merged_kind, merged_enabled):
+        raise HTTPException(status_code=409, detail=_GATEWAY_NOT_CONNECTED)
+    assignments = ", ".join(f"{field} = ?" for field in changes)
+    params = [
+        _payment_method_db_value(field, value) for field, value in changes.items()
+    ]
+    try:
+        async with db.transaction() as conn:
+            await conn.execute(
+                f"UPDATE payment_methods SET {assignments}, updated_at = ?"
+                " WHERE code = ?",
+                (*params, iso(), code),
+            )
+            await audit_record(
+                conn,
+                actor=_actor(admin),
+                action="payment_method.update",
+                entity_type="payment_method",
+                entity_id=code,
+                before={field: existing[field] for field in changes},
+                after={
+                    field: _payment_method_db_value(field, value)
+                    for field, value in changes.items()
+                },
+                ip=_client_ip(request),
+            )
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="that change collides with another payment method",
+        ) from exc
+    return _payment_method_payload(
+        await _payment_method_row(request, changes.get("code") or code)
+    )
 
 
 # --------------------------------------------------------------------------- #
