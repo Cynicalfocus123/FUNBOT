@@ -1,0 +1,5810 @@
+openapi: 3.1.0
+info:
+  title: Social Media Service Panel
+  version: 1.0.0
+paths:
+  /auth/signup:
+    post:
+      tags:
+      - auth
+      summary: Signup
+      description: Create a customer account, open a session and set the cookie.
+      operationId: signup_auth_signup_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignupRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /auth/login:
+    post:
+      tags:
+      - auth
+      summary: Login
+      description: Exchange an identifier (username or email) and password for a session.
+      operationId: login_auth_login_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /auth/logout:
+    post:
+      tags:
+      - auth
+      summary: Logout
+      description: Delete the presented session and expire the cookie.
+      operationId: logout_auth_logout_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+                title: Response Logout Auth Logout Post
+  /auth/me:
+    get:
+      tags:
+      - auth
+      summary: Me
+      description: Return the authenticated user.
+      operationId: me_auth_me_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserView'
+  /me/orders:
+    get:
+      tags:
+      - me
+      summary: My Orders
+      description: The caller's orders, filtered by UI tab and optional search term.
+      operationId: my_orders_me_orders_get
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          default: all
+          title: Status
+      - name: search
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Search
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrdersPage'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /me/orders/{public_id}:
+    get:
+      tags:
+      - me
+      summary: My Order
+      operationId: my_order_me_orders__public_id__get
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderView'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /me/orders/{public_id}/cancel:
+    post:
+      tags:
+      - me
+      summary: Cancel My Order
+      description: Cancel a still-pending order and refund its full charge.
+      operationId: cancel_my_order_me_orders__public_id__cancel_post
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderView'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /me/orders/{public_id}/refill:
+    post:
+      tags:
+      - me
+      summary: Request Refill
+      description: Ask for a refill of a completed/partial order, if the service allows
+        it.
+      operationId: request_refill_me_orders__public_id__refill_post
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefillView'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /me/wallet:
+    get:
+      tags:
+      - me
+      summary: My Wallet
+      description: Current balance plus the last 50 wallet journal rows.
+      operationId: my_wallet_me_wallet_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletPage'
+  /me/deposits:
+    get:
+      tags:
+      - me
+      summary: My Deposits
+      operationId: my_deposits_me_deposits_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/DepositView'
+                type: array
+                title: Response My Deposits Me Deposits Get
+    post:
+      tags:
+      - me
+      summary: Create Deposit
+      description: Queue a pending deposit request. It does not touch the balance.
+      operationId: create_deposit_me_deposits_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DepositCreate'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DepositView'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /me/payment-methods:
+    get:
+      tags:
+      - me
+      summary: My Payment Methods
+      description: Enabled payment methods, in the order the operator arranged them.
+      operationId: my_payment_methods_me_payment_methods_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/PaymentMethodView'
+                type: array
+                title: Response My Payment Methods Me Payment Methods Get
+  /me/api-keys:
+    get:
+      tags:
+      - me
+      summary: List Api Keys
+      description: The caller's keys, newest first, without any secret material.
+      operationId: list_api_keys_me_api_keys_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  additionalProperties: true
+                  type: object
+                type: array
+                title: Response List Api Keys Me Api Keys Get
+    post:
+      tags:
+      - me
+      summary: Create Api Key
+      description: Create a key and return it **once**; only its hash is stored.
+      operationId: create_api_key_me_api_keys_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApiKeyCreateRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Create Api Key Me Api Keys Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /me/api-keys/{key_id}/revoke:
+    post:
+      tags:
+      - me
+      summary: Revoke Api Key
+      description: Revoke one of the caller's keys. Revoking twice is a conflict.
+      operationId: revoke_api_key_me_api_keys__key_id__revoke_post
+      parameters:
+      - name: key_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Key Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Revoke Api Key Me Api Keys  Key Id  Revoke Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api-section/keys/generate:
+    post:
+      tags:
+      - api-section
+      summary: Generate Api Key
+      description: 'Create a key with the same rules as ``POST /me/api-keys``.
+
+
+        The raw key is in the response exactly once; only its SHA-256 hash is
+
+        stored.'
+      operationId: generate_api_key_api_section_keys_generate_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApiKeyNameRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKeyCreated'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api-section/keys:
+    get:
+      tags:
+      - api-section
+      summary: List Api Keys
+      description: The caller's keys with per-key order count and spend (never the
+        secret).
+      operationId: list_api_keys_api_section_keys_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/ApiKeySummary'
+                type: array
+                title: Response List Api Keys Api Section Keys Get
+  /api-section/keys/{key_id}/revoke:
+    post:
+      tags:
+      - api-section
+      summary: Revoke Api Key
+      description: Revoke one of the caller's keys and return the updated key list.
+      operationId: revoke_api_key_api_section_keys__key_id__revoke_post
+      parameters:
+      - name: key_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Key Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ApiKeySummary'
+                title: Response Revoke Api Key Api Section Keys  Key Id  Revoke Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api-section/docs:
+    get:
+      tags:
+      - api-section
+      summary: Api Docs
+      description: "How to call ``POST /api/v2`` \u2014 generated from the live action\
+        \ list."
+      operationId: api_docs_api_section_docs_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiDocsResponse'
+  /api-section/test:
+    post:
+      tags:
+      - api-section
+      summary: Test Api Key
+      description: 'Validate a pasted key and report its balance.
+
+
+        An invalid, revoked or foreign key answers ``200`` with ``ok: false`` so the
+
+        page can show the reason. The full key is never echoed.'
+      operationId: test_api_key_api_section_test_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KeyTestRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyTestResult'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /me/tickets:
+    post:
+      tags:
+      - tickets
+      summary: Create Ticket
+      description: Open a ticket. At most five may be open per customer (429 beyond
+        that).
+      operationId: create_ticket_me_tickets_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketCreateRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Create Ticket Me Tickets Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    get:
+      tags:
+      - tickets
+      summary: List My Tickets
+      description: The caller's own tickets, newest activity first.
+      operationId: list_my_tickets_me_tickets_get
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/TicketStatus'
+          - type: 'null'
+          title: Status
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response List My Tickets Me Tickets Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /me/tickets/{public_id}:
+    get:
+      tags:
+      - tickets
+      summary: Get My Ticket
+      description: One of the caller's tickets, without any staff-internal notes.
+      operationId: get_my_ticket_me_tickets__public_id__get
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Get My Ticket Me Tickets  Public Id  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /me/tickets/{public_id}/reply:
+    post:
+      tags:
+      - tickets
+      summary: Reply To My Ticket
+      description: Add a customer reply; the ticket goes back to ``pending_staff``.
+      operationId: reply_to_my_ticket_me_tickets__public_id__reply_post
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_reply_to_my_ticket_me_tickets__public_id__reply_post'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Reply To My Ticket Me Tickets  Public Id  Reply Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /me/tickets/{public_id}/close:
+    post:
+      tags:
+      - tickets
+      summary: Close My Ticket
+      description: Close the caller's ticket; closing an already closed ticket is
+        a no-op.
+      operationId: close_my_ticket_me_tickets__public_id__close_post
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Close My Ticket Me Tickets  Public Id  Close Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /tickets/attachments/{attachment_id}:
+    get:
+      tags:
+      - tickets
+      summary: Download Attachment
+      description: Download one attachment as a file; anyone else gets ``404``.
+      operationId: download_attachment_tickets_attachments__attachment_id__get
+      parameters:
+      - name: attachment_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Attachment Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /me/notification-prefs:
+    get:
+      tags:
+      - notifications
+      summary: Get Notification Prefs
+      description: The caller's e-mail preferences (defaults are all enabled).
+      operationId: get_notification_prefs_me_notification_prefs_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: boolean
+                type: object
+                title: Response Get Notification Prefs Me Notification Prefs Get
+    put:
+      tags:
+      - notifications
+      summary: Update Notification Prefs
+      description: Update one or more preferences; omitted flags are left unchanged.
+      operationId: update_notification_prefs_me_notification_prefs_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationPrefsUpdate'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: boolean
+                type: object
+                title: Response Update Notification Prefs Me Notification Prefs Put
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /me/webhooks:
+    get:
+      tags:
+      - notifications
+      summary: List Webhooks
+      description: The caller's webhooks; secrets are never returned again.
+      operationId: list_webhooks_me_webhooks_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  additionalProperties: true
+                  type: object
+                type: array
+                title: Response List Webhooks Me Webhooks Get
+    post:
+      tags:
+      - notifications
+      summary: Create Webhook
+      description: Register a webhook. The signing secret is shown exactly once, here.
+      operationId: create_webhook_me_webhooks_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookCreateRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Create Webhook Me Webhooks Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /me/webhooks/{webhook_id}/disable:
+    post:
+      tags:
+      - notifications
+      summary: Disable Webhook
+      description: Stop delivering a webhook. There is no delete, so history stays
+        intact.
+      operationId: disable_webhook_me_webhooks__webhook_id__disable_post
+      parameters:
+      - name: webhook_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Webhook Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Disable Webhook Me Webhooks  Webhook Id  Disable Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /me/webhooks/{webhook_id}/test:
+    post:
+      tags:
+      - notifications
+      summary: Test Webhook
+      description: Queue a test event for one webhook (delivered by the sender loop).
+      operationId: test_webhook_me_webhooks__webhook_id__test_post
+      parameters:
+      - name: webhook_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Webhook Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Test Webhook Me Webhooks  Webhook Id  Test Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /me/referrals:
+    get:
+      tags:
+      - referrals
+      summary: My Referrals
+      description: Referral code, share link, totals and the last 50 commissions.
+      operationId: my_referrals_me_referrals_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response My Referrals Me Referrals Get
+  /me/referrals/withdraw:
+    post:
+      tags:
+      - referrals
+      summary: Withdraw Referrals
+      description: Move every available commission into the wallet, once they clear
+        the minimum.
+      operationId: withdraw_referrals_me_referrals_withdraw_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Withdraw Referrals Me Referrals Withdraw Post
+  /admin/audit:
+    get:
+      tags:
+      - admin
+      summary: List Audit
+      description: Newest-first audit trail, optionally filtered.
+      operationId: list_audit_admin_audit_get
+      parameters:
+      - name: entity_type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Entity Type
+      - name: entity_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Entity Id
+      - name: actor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Actor
+      - name: action
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Action
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: From
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: To
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response List Audit Admin Audit Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/providers:
+    get:
+      tags:
+      - admin
+      summary: List Providers
+      operationId: list_providers_admin_providers_get
+      parameters:
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response List Providers Admin Providers Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/providers/{code}/sync-services:
+    post:
+      tags:
+      - admin
+      summary: Sync Provider Services
+      operationId: sync_provider_services_admin_providers__code__sync_services_post
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Code
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Sync Provider Services Admin Providers  Code  Sync
+                  Services Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/providers/{code}/check-balance:
+    post:
+      tags:
+      - admin
+      summary: Check Provider Balance
+      operationId: check_provider_balance_admin_providers__code__check_balance_post
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Code
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Check Provider Balance Admin Providers  Code  Check
+                  Balance Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/providers/poll-now:
+    post:
+      tags:
+      - admin
+      summary: Poll Providers Now
+      operationId: poll_providers_now_admin_providers_poll_now_post
+      parameters:
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: integer
+                title: Response Poll Providers Now Admin Providers Poll Now Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/users:
+    get:
+      tags:
+      - admin
+      summary: List Users
+      description: 'Accounts with balance and lifetime spend, newest first.
+
+
+        ``total_spent_cents`` is ``charge_cents - refunded_cents`` summed over the
+
+        account''s orders, i.e. what the customer actually paid.'
+      operationId: list_users_admin_users_get
+      parameters:
+      - name: search
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          title: Search
+      - name: role
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/Role'
+          - type: 'null'
+          title: Role
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/UserStatus'
+          - type: 'null'
+          title: Status
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response List Users Admin Users Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/users/{public_id}:
+    get:
+      tags:
+      - admin
+      summary: Get User
+      description: 'One account plus one paginated tab of its records.
+
+
+        ``items``/``total``/``counts`` drive the drawer tabs (25 per page). The
+
+        legacy ``orders`` and ``wallet_transactions`` keys keep the last 20 rows so
+
+        older callers keep working.'
+      operationId: get_user_admin_users__public_id__get
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      - name: tab
+        in: query
+        required: false
+        schema:
+          enum:
+          - orders
+          - payments
+          - wallet
+          - tickets
+          type: string
+          default: orders
+          title: Tab
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 25
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Get User Admin Users  Public Id  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/users/{public_id}/ban:
+    post:
+      tags:
+      - admin
+      summary: Ban User
+      description: Ban an account and drop every session it still holds.
+      operationId: ban_user_admin_users__public_id__ban_post
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BanUserRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Ban User Admin Users  Public Id  Ban Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/users/{public_id}/unban:
+    post:
+      tags:
+      - admin
+      summary: Unban User
+      description: Restore an account to ``active``. Sessions are not resurrected.
+      operationId: unban_user_admin_users__public_id__unban_post
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Unban User Admin Users  Public Id  Unban Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/users/{public_id}/role:
+    post:
+      tags:
+      - admin
+      summary: Set User Role
+      description: Change a role, keeping at least one active administrator.
+      operationId: set_user_role_admin_users__public_id__role_post
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleUpdateRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Set User Role Admin Users  Public Id  Role Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/users/{public_id}/balance:
+    post:
+      tags:
+      - admin
+      summary: Adjust Balance
+      description: Credit (positive) or debit (negative) an account, journaled in
+        the wallet.
+      operationId: adjust_balance_admin_users__public_id__balance_post
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BalanceAdjustRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Adjust Balance Admin Users  Public Id  Balance Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/deposits:
+    get:
+      tags:
+      - admin
+      summary: List Deposits
+      description: 'Deposit requests: ``{deposits, total, counts}``.
+
+
+        ``q`` matches the payment id (``F-10001`` or ``10001``), username, email,
+
+        method name or transfer reference. ``counts`` are the per-status totals for
+
+        the same filters, ignoring the ``status`` filter itself.'
+      operationId: list_deposits_admin_deposits_get
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - pending
+            - approved
+            - rejected
+            type: string
+          - type: 'null'
+          title: Status
+      - name: q
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          title: Q
+      - name: method_code
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Method Code
+      - name: user
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          title: User
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: From
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          title: To
+      - name: min_cents
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+          title: Min Cents
+      - name: max_cents
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+          title: Max Cents
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 100
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response List Deposits Admin Deposits Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/deposits/{deposit_id}:
+    get:
+      tags:
+      - admin
+      summary: Get Deposit
+      description: One deposit request with the same fields as a list row.
+      operationId: get_deposit_admin_deposits__deposit_id__get
+      parameters:
+      - name: deposit_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Deposit Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Get Deposit Admin Deposits  Deposit Id  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/wallet-transactions:
+    get:
+      tags:
+      - admin
+      summary: List Wallet Transactions
+      description: 'Wallet journal rows: ``{transactions, total}``.
+
+
+        ``q`` matches the ``T-`` id (with or without ``T-``), username, email or
+
+        note. Rows carry their linked order public id and the admin who created
+
+        them (when a wallet operation was manual).'
+      operationId: list_wallet_transactions_admin_wallet_transactions_get
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          title: Q
+      - name: user
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          title: User
+      - name: kind
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/WalletKind'
+          - type: 'null'
+          title: Kind
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: From
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          title: To
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 100
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response List Wallet Transactions Admin Wallet Transactions
+                  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/search:
+    get:
+      tags:
+      - admin
+      summary: Admin Search
+      description: 'One lookup box for every customer record, at most 8 rows per group.
+
+
+        The query is a bound parameter everywhere, with ``%``, ``_`` and ``\``
+
+        escaped in each ``LIKE`` pattern. An exact id match is ordered first in its
+
+        group and flagged with ``exact``.'
+      operationId: admin_search_admin_search_get
+      parameters:
+      - name: q
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 2
+          maxLength: 100
+          title: Q
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: true
+                title: Response Admin Search Admin Search Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/deposits/{deposit_id}/approve:
+    post:
+      tags:
+      - admin
+      summary: Approve Deposit
+      description: 'Credit the deposit once: the status flip and the wallet credit
+        commit together.'
+      operationId: approve_deposit_admin_deposits__deposit_id__approve_post
+      parameters:
+      - name: deposit_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Deposit Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Approve Deposit Admin Deposits  Deposit Id  Approve
+                  Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/deposits/{deposit_id}/reject:
+    post:
+      tags:
+      - admin
+      summary: Reject Deposit
+      description: Reject a pending deposit. No money moves.
+      operationId: reject_deposit_admin_deposits__deposit_id__reject_post
+      parameters:
+      - name: deposit_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Deposit Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Reject Deposit Admin Deposits  Deposit Id  Reject
+                  Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/payment-methods:
+    get:
+      tags:
+      - admin
+      summary: List Payment Methods
+      description: Every payment method, enabled or not, in operator sort order.
+      operationId: list_payment_methods_admin_payment_methods_get
+      parameters:
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response List Payment Methods Admin Payment Methods Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - admin
+      summary: Create Payment Method
+      description: Add a payment method. Gateway methods can be saved but not enabled.
+      operationId: create_payment_method_admin_payment_methods_post
+      parameters:
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentMethodCreateRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Create Payment Method Admin Payment Methods Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/payment-methods/{code}:
+    patch:
+      tags:
+      - admin
+      summary: Patch Payment Method
+      description: Change any field of a payment method; there is no delete endpoint.
+      operationId: patch_payment_method_admin_payment_methods__code__patch
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Code
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentMethodPatchRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Patch Payment Method Admin Payment Methods  Code  Patch
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/services:
+    get:
+      tags:
+      - admin
+      summary: List Admin Services
+      description: The whole catalog, including disabled rows, with cost and margin.
+      operationId: list_admin_services_admin_services_get
+      parameters:
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response List Admin Services Admin Services Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - admin
+      summary: Create Service
+      description: 'Create a catalog row. There is no delete endpoint: disable instead.'
+      operationId: create_service_admin_services_post
+      parameters:
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceCreateRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Create Service Admin Services Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/services/{code}:
+    patch:
+      tags:
+      - admin
+      summary: Patch Service
+      description: Change any editable catalog field on one service.
+      operationId: patch_service_admin_services__code__patch
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Code
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServicePatchRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Patch Service Admin Services  Code  Patch
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/services/bulk:
+    post:
+      tags:
+      - admin
+      summary: Bulk Services
+      description: Enable, disable or re-markup a set of services in one transaction.
+      operationId: bulk_services_admin_services_bulk_post
+      parameters:
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkServiceRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Bulk Services Admin Services Bulk Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/categories:
+    get:
+      tags:
+      - admin
+      summary: List Admin Categories
+      description: Every category with the number of services attached.
+      operationId: list_admin_categories_admin_categories_get
+      parameters:
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response List Admin Categories Admin Categories Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - admin
+      summary: Create Category
+      operationId: create_category_admin_categories_post
+      parameters:
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryCreateRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Create Category Admin Categories Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/categories/{category_id}:
+    patch:
+      tags:
+      - admin
+      summary: Patch Category
+      operationId: patch_category_admin_categories__category_id__patch
+      parameters:
+      - name: category_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Category Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryPatchRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Patch Category Admin Categories  Category Id  Patch
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/price-rules:
+    get:
+      tags:
+      - admin
+      summary: List Admin Price Rules
+      description: Every price rule, enabled or not, in creation order.
+      operationId: list_admin_price_rules_admin_price_rules_get
+      parameters:
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response List Admin Price Rules Admin Price Rules Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - admin
+      summary: Create Price Rule
+      operationId: create_price_rule_admin_price_rules_post
+      parameters:
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PriceRuleCreateRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Create Price Rule Admin Price Rules Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/price-rules/{rule_id}:
+    patch:
+      tags:
+      - admin
+      summary: Patch Price Rule
+      description: Edit a rule, or just flip ``enabled``.
+      operationId: patch_price_rule_admin_price_rules__rule_id__patch
+      parameters:
+      - name: rule_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Rule Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PriceRulePatchRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Patch Price Rule Admin Price Rules  Rule Id  Patch
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/orders:
+    get:
+      tags:
+      - admin
+      summary: List Admin Orders
+      description: 'Cross-customer order list: ``{orders, total}`` with owner/time
+        filters.
+
+
+        ``user`` matches username, email or user public id, case-insensitive and
+
+        partial. ``search`` matches the order id with or without ``#`` (prefix),
+
+        the service name, the provider reference, the target and the owner.'
+      operationId: list_admin_orders_admin_orders_get
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/OrderStatus'
+          - type: 'null'
+          title: Status
+      - name: user
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          title: User
+      - name: service
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          title: Service
+      - name: search
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          title: Search
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: From
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: To
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response List Admin Orders Admin Orders Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/orders/{public_id}:
+    get:
+      tags:
+      - admin
+      summary: Get Admin Order
+      description: One order with the same fields as a list row.
+      operationId: get_admin_order_admin_orders__public_id__get
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Get Admin Order Admin Orders  Public Id  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/orders/{public_id}/cancel:
+    post:
+      tags:
+      - admin
+      summary: Admin Cancel Order
+      description: Cancel a pending/awaiting order and refund the unspent charge.
+      operationId: admin_cancel_order_admin_orders__public_id__cancel_post
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Admin Cancel Order Admin Orders  Public Id  Cancel
+                  Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/orders/{public_id}/complete:
+    post:
+      tags:
+      - admin
+      summary: Admin Complete Order
+      description: Confirm delivery of an order that is still open.
+      operationId: admin_complete_order_admin_orders__public_id__complete_post
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      - name: provider_ref
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider Ref
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Admin Complete Order Admin Orders  Public Id  Complete
+                  Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/orders/{public_id}/partial:
+    post:
+      tags:
+      - admin
+      summary: Admin Partial Order
+      description: Record a partial delivery and refund the undelivered share.
+      operationId: admin_partial_order_admin_orders__public_id__partial_post
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderPartialRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Admin Partial Order Admin Orders  Public Id  Partial
+                  Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/orders/{public_id}/resend:
+    post:
+      tags:
+      - admin
+      summary: Admin Resend Order
+      description: Requeue a failed/dead-letter order that has not been refunded yet.
+      operationId: admin_resend_order_admin_orders__public_id__resend_post
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Admin Resend Order Admin Orders  Public Id  Resend
+                  Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/refills:
+    get:
+      tags:
+      - admin
+      summary: List Admin Refills
+      description: Refill requests, newest first, optionally filtered by status.
+      operationId: list_admin_refills_admin_refills_get
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - pending
+            - done
+            - rejected
+            type: string
+          - type: 'null'
+          title: Status
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 100
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response List Admin Refills Admin Refills Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/refills/{refill_id}/done:
+    post:
+      tags:
+      - admin
+      summary: Mark Refill Done
+      description: Close a refill request as delivered.
+      operationId: mark_refill_done_admin_refills__refill_id__done_post
+      parameters:
+      - name: refill_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Refill Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Mark Refill Done Admin Refills  Refill Id  Done Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/refills/{refill_id}/reject:
+    post:
+      tags:
+      - admin
+      summary: Reject Refill
+      description: Close a refill request as rejected, with an operator note.
+      operationId: reject_refill_admin_refills__refill_id__reject_post
+      parameters:
+      - name: refill_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Refill Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Reject Refill Admin Refills  Refill Id  Reject Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/analytics/summary:
+    get:
+      tags:
+      - analytics
+      summary: Summary
+      description: Revenue, cost, profit, margin, order value and account activity.
+      operationId: summary_admin_analytics_summary_get
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: From
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: To
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Summary Admin Analytics Summary Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/analytics/daily:
+    get:
+      tags:
+      - analytics
+      summary: Daily
+      description: Revenue/cost/profit and per-status order counts, one row per day.
+      operationId: daily_admin_analytics_daily_get
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: From
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: To
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response Daily Admin Analytics Daily Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/analytics/services:
+    get:
+      tags:
+      - analytics
+      summary: Services Breakdown
+      description: Top services by revenue, with quantity sold and refund rate.
+      operationId: services_breakdown_admin_analytics_services_get
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: From
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: To
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 20
+          title: Limit
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response Services Breakdown Admin Analytics Services Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/analytics/platforms:
+    get:
+      tags:
+      - analytics
+      summary: Platforms Breakdown
+      description: The same breakdown grouped by social platform.
+      operationId: platforms_breakdown_admin_analytics_platforms_get
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: From
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: To
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response Platforms Breakdown Admin Analytics Platforms Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/analytics/customers:
+    get:
+      tags:
+      - analytics
+      summary: Customers Breakdown
+      description: Top customers by net spend.
+      operationId: customers_breakdown_admin_analytics_customers_get
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: From
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: To
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 20
+          title: Limit
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response Customers Breakdown Admin Analytics Customers Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/analytics/ops:
+    get:
+      tags:
+      - analytics
+      summary: Operational Health
+      description: Queue, support and provider signals that need a human today.
+      operationId: operational_health_admin_analytics_ops_get
+      parameters:
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Operational Health Admin Analytics Ops Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/analytics/export.csv:
+    get:
+      tags:
+      - analytics
+      summary: Export Csv
+      description: 'Stream one report as UTF-8 CSV with a header row.
+
+
+        Money is converted from integer cents to decimal dollars at this boundary
+
+        only, and every cell that a spreadsheet would execute is prefixed with an
+
+        apostrophe. Ranges over 366 days are refused with ``400``.'
+      operationId: export_csv_admin_analytics_export_csv_get
+      parameters:
+      - name: report
+        in: query
+        required: false
+        schema:
+          enum:
+          - orders
+          - daily
+          - services
+          - wallet
+          type: string
+          default: orders
+          title: Report
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: From
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: To
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/tickets:
+    get:
+      tags:
+      - admin
+      summary: List Tickets
+      description: 'Staff queue: filter by state, triage, assignee and free text.'
+      operationId: list_tickets_admin_tickets_get
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/TicketStatus'
+          - type: 'null'
+          title: Status
+      - name: priority
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/TicketPriority'
+          - type: 'null'
+          title: Priority
+      - name: category
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/TicketCategory'
+          - type: 'null'
+          title: Category
+      - name: assigned
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Assigned
+      - name: search
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Search
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response List Tickets Admin Tickets Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/tickets/stats:
+    get:
+      tags:
+      - admin
+      summary: Ticket Stats
+      description: Open load by priority plus first-response/resolution averages.
+      operationId: ticket_stats_admin_tickets_stats_get
+      parameters:
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Ticket Stats Admin Tickets Stats Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/tickets/{public_id}:
+    get:
+      tags:
+      - admin
+      summary: Get Ticket
+      description: Full thread for staff, including every internal note.
+      operationId: get_ticket_admin_tickets__public_id__get
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Get Ticket Admin Tickets  Public Id  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - admin
+      summary: Update Ticket
+      description: Change status, priority or assignment; every change is audited.
+      operationId: update_ticket_admin_tickets__public_id__patch
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketPatchRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Update Ticket Admin Tickets  Public Id  Patch
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/tickets/{public_id}/reply:
+    post:
+      tags:
+      - admin
+      summary: Reply As Staff
+      description: Post a staff reply (or an internal note) on a ticket.
+      operationId: reply_as_staff_admin_tickets__public_id__reply_post
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_reply_as_staff_admin_tickets__public_id__reply_post'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Reply As Staff Admin Tickets  Public Id  Reply Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/canned-responses:
+    get:
+      tags:
+      - admin
+      summary: List Canned Responses
+      description: Every canned response, optionally filtered by enabled state.
+      operationId: list_canned_responses_admin_canned_responses_get
+      parameters:
+      - name: enabled
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Enabled
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response List Canned Responses Admin Canned Responses Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - admin
+      summary: Create Canned Response
+      description: Create a reusable staff reply.
+      operationId: create_canned_response_admin_canned_responses_post
+      parameters:
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CannedResponseCreateRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Create Canned Response Admin Canned Responses Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/canned-responses/{canned_id}:
+    patch:
+      tags:
+      - admin
+      summary: Patch Canned Response
+      description: Edit a canned response, or enable/disable it. There is no delete.
+      operationId: patch_canned_response_admin_canned_responses__canned_id__patch
+      parameters:
+      - name: canned_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Canned Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CannedResponsePatchRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Patch Canned Response Admin Canned Responses  Canned
+                  Id  Patch
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/notifications:
+    get:
+      tags:
+      - admin
+      summary: List Notifications
+      description: Newest-first outbox rows, optionally filtered by status.
+      operationId: list_notifications_admin_notifications_get
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 100
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response List Notifications Admin Notifications Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/notifications/{notification_id}/retry:
+    post:
+      tags:
+      - admin
+      summary: Retry Notification
+      description: Put one outbox row back on the queue with a clean attempt counter.
+      operationId: retry_notification_admin_notifications__notification_id__retry_post
+      parameters:
+      - name: notification_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Notification Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Retry Notification Admin Notifications  Notification
+                  Id  Retry Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/referrals:
+    get:
+      tags:
+      - admin
+      summary: List Referrals
+      description: Cross-account commission ledger, filterable by referrer and status.
+      operationId: list_referrals_admin_referrals_get
+      parameters:
+      - name: referrer
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Referrer
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/CommissionStatus'
+          - type: 'null'
+          title: Status
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 100
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response List Referrals Admin Referrals Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/jobs:
+    get:
+      tags:
+      - admin
+      summary: List Jobs
+      description: Registry plus the persisted ``job_runs`` state of every job.
+      operationId: list_jobs_admin_jobs_get
+      parameters:
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response List Jobs Admin Jobs Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /admin/jobs/{name}/run:
+    post:
+      tags:
+      - admin
+      summary: Run Job
+      description: Run one job now, bypassing its interval (but not its lock).
+      operationId: run_job_admin_jobs__name__run_post
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Name
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Run Job Admin Jobs  Name  Run Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v2:
+    post:
+      tags:
+      - api
+      summary: Api V2
+      description: One endpoint for the whole reseller API (form or JSON body).
+      operationId: api_v2_api_v2_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /healthz:
+    get:
+      summary: Healthz
+      operationId: healthz_healthz_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Healthz Healthz Get
+  /services:
+    get:
+      summary: List Services
+      operationId: list_services_services_get
+      parameters:
+      - name: platform
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Platform
+      - name: category_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Category Id
+      - name: search
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Search
+      - name: tag
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Tag
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response List Services Services Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /services/{code}/quote:
+    get:
+      summary: Quote Service
+      operationId: quote_service_services__code__quote_get
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Code
+      - name: quantity
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Quantity
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Quote Service Services  Code  Quote Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /orders:
+    post:
+      summary: Create Order
+      operationId: create_order_orders_post
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderCreate'
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderView'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    get:
+      summary: List Orders
+      operationId: list_orders_orders_get
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/OrderStatus'
+          - type: 'null'
+          title: Status
+      - name: platform
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Platform
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OrderView'
+                title: Response List Orders Orders Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /orders/{public_id}:
+    get:
+      summary: Get Order
+      operationId: get_order_orders__public_id__get
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderView'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /orders/{public_id}/events:
+    get:
+      summary: Get Order Events
+      operationId: get_order_events_orders__public_id__events_get
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                title: Response Get Order Events Orders  Public Id  Events Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /orders/{public_id}/cancel:
+    post:
+      summary: Cancel Order
+      operationId: cancel_order_orders__public_id__cancel_post
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderView'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /orders/{public_id}/complete:
+    post:
+      summary: Complete Order
+      operationId: complete_order_orders__public_id__complete_post
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Public Id
+      - name: provider_ref
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider Ref
+      - name: x-admin-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Admin-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderView'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /stats:
+    get:
+      summary: Stats
+      operationId: stats_stats_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Stats Stats Get
+components:
+  schemas:
+    ActionDoc:
+      properties:
+        action:
+          type: string
+          title: Action
+        description:
+          type: string
+          title: Description
+        parameters:
+          items:
+            $ref: '#/components/schemas/ActionParameter'
+          type: array
+          title: Parameters
+        example_request:
+          additionalProperties: true
+          type: object
+          title: Example Request
+        example_response:
+          title: Example Response
+      type: object
+      required:
+      - action
+      - description
+      - parameters
+      - example_request
+      - example_response
+      title: ActionDoc
+      description: Documentation of one action of the reseller API.
+    ActionParameter:
+      properties:
+        name:
+          type: string
+          title: Name
+        required:
+          type: boolean
+          title: Required
+        description:
+          type: string
+          title: Description
+      type: object
+      required:
+      - name
+      - required
+      - description
+      title: ActionParameter
+      description: One parameter of a ``POST /api/v2`` action.
+    ApiDocsResponse:
+      properties:
+        method:
+          type: string
+          title: Method
+        url:
+          type: string
+          title: Url
+        content_types:
+          items:
+            type: string
+          type: array
+          title: Content Types
+        authentication:
+          type: string
+          title: Authentication
+        currency:
+          type: string
+          title: Currency
+        actions:
+          items:
+            $ref: '#/components/schemas/ActionDoc'
+          type: array
+          title: Actions
+      type: object
+      required:
+      - method
+      - url
+      - content_types
+      - authentication
+      - currency
+      - actions
+      title: ApiDocsResponse
+      description: Everything a customer needs to call ``POST /api/v2`` for each action.
+    ApiKeyCreateRequest:
+      properties:
+        name:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Name
+      type: object
+      required:
+      - name
+      title: ApiKeyCreateRequest
+      description: Body of ``POST /me/api-keys``. The key itself is generated server-side.
+    ApiKeyCreated:
+      properties:
+        id:
+          type: integer
+          title: Id
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name
+        prefix:
+          type: string
+          title: Prefix
+        status:
+          type: string
+          enum:
+          - active
+          - revoked
+          title: Status
+        created_at:
+          type: string
+          title: Created At
+        last_used_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Last Used At
+        orders_count:
+          type: integer
+          minimum: 0.0
+          title: Orders Count
+        spend_cents:
+          type: integer
+          title: Spend Cents
+        key:
+          type: string
+          title: Key
+      type: object
+      required:
+      - id
+      - prefix
+      - status
+      - created_at
+      - orders_count
+      - spend_cents
+      - key
+      title: ApiKeyCreated
+      description: 'The one-time answer of key generation: the only response with
+        ``key``.'
+    ApiKeyNameRequest:
+      properties:
+        name:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Name
+      type: object
+      required:
+      - name
+      title: ApiKeyNameRequest
+      description: 'Body of ``POST /api-section/keys/generate``.
+
+
+        Same validation as ``POST /me/api-keys`` (trimmed name, 1-100 characters);
+
+        the only difference is which router serves it.'
+    ApiKeySummary:
+      properties:
+        id:
+          type: integer
+          title: Id
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name
+        prefix:
+          type: string
+          title: Prefix
+        status:
+          type: string
+          enum:
+          - active
+          - revoked
+          title: Status
+        created_at:
+          type: string
+          title: Created At
+        last_used_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Last Used At
+        orders_count:
+          type: integer
+          minimum: 0.0
+          title: Orders Count
+        spend_cents:
+          type: integer
+          title: Spend Cents
+      type: object
+      required:
+      - id
+      - prefix
+      - status
+      - created_at
+      - orders_count
+      - spend_cents
+      title: ApiKeySummary
+      description: 'One key as shown in the API section: never contains the secret.'
+    AuthResponse:
+      properties:
+        user:
+          $ref: '#/components/schemas/UserView'
+        token:
+          type: string
+          title: Token
+      type: object
+      required:
+      - user
+      - token
+      title: AuthResponse
+      description: 'Signup/login payload: the user plus the raw session token.'
+    BalanceAdjustRequest:
+      properties:
+        amount_cents:
+          type: integer
+          title: Amount Cents
+        note:
+          type: string
+          maxLength: 500
+          minLength: 3
+          title: Note
+      type: object
+      required:
+      - amount_cents
+      - note
+      title: BalanceAdjustRequest
+      description: 'Body of ``POST /admin/users/{public_id}/balance``.
+
+
+        ``amount_cents`` is signed: positive credits, negative debits. Money stays
+
+        integer cents, and the operator must explain the movement.'
+    BanUserRequest:
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          minLength: 3
+          title: Reason
+      type: object
+      required:
+      - reason
+      title: BanUserRequest
+      description: Body of ``POST /admin/users/{public_id}/ban``.
+    Body_reply_as_staff_admin_tickets__public_id__reply_post:
+      properties:
+        body:
+          anyOf:
+          - type: string
+            maxLength: 5000
+          - type: 'null'
+          title: Body
+        internal_note:
+          type: boolean
+          title: Internal Note
+          default: false
+        canned_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Canned Id
+        files:
+          anyOf:
+          - items:
+              type: string
+              format: binary
+              contentMediaType: application/octet-stream
+            type: array
+          - type: 'null'
+          title: Files
+      type: object
+      title: Body_reply_as_staff_admin_tickets__public_id__reply_post
+    Body_reply_to_my_ticket_me_tickets__public_id__reply_post:
+      properties:
+        body:
+          type: string
+          maxLength: 5000
+          minLength: 5
+          title: Body
+        files:
+          anyOf:
+          - items:
+              type: string
+              format: binary
+              contentMediaType: application/octet-stream
+            type: array
+          - type: 'null'
+          title: Files
+      type: object
+      required:
+      - body
+      title: Body_reply_to_my_ticket_me_tickets__public_id__reply_post
+    BulkServiceRequest:
+      properties:
+        codes:
+          items:
+            type: string
+          type: array
+          maxItems: 500
+          minItems: 1
+          title: Codes
+        action:
+          type: string
+          enum:
+          - enable
+          - disable
+          - set_markup
+          title: Action
+        markup_bps:
+          anyOf:
+          - type: integer
+            maximum: 100000.0
+            minimum: 0.0
+          - type: 'null'
+          title: Markup Bps
+      type: object
+      required:
+      - codes
+      - action
+      title: BulkServiceRequest
+      description: Body of ``POST /admin/services/bulk``. There is no bulk delete.
+    CannedResponseCreateRequest:
+      properties:
+        title:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Title
+        body:
+          type: string
+          maxLength: 5000
+          minLength: 1
+          title: Body
+        enabled:
+          type: boolean
+          title: Enabled
+          default: true
+      type: object
+      required:
+      - title
+      - body
+      title: CannedResponseCreateRequest
+      description: Body of ``POST /admin/canned-responses``.
+    CannedResponsePatchRequest:
+      properties:
+        title:
+          anyOf:
+          - type: string
+            maxLength: 120
+            minLength: 1
+          - type: 'null'
+          title: Title
+        body:
+          anyOf:
+          - type: string
+            maxLength: 5000
+            minLength: 1
+          - type: 'null'
+          title: Body
+        enabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Enabled
+      type: object
+      title: CannedResponsePatchRequest
+      description: Body of ``PATCH /admin/canned-responses/{id}`` (no delete).
+    CategoryCreateRequest:
+      properties:
+        platform:
+          $ref: '#/components/schemas/Platform'
+        name:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Name
+        sort_order:
+          type: integer
+          title: Sort Order
+          default: 0
+        enabled:
+          type: boolean
+          title: Enabled
+          default: true
+      type: object
+      required:
+      - platform
+      - name
+      title: CategoryCreateRequest
+      description: Body of ``POST /admin/categories``.
+    CategoryPatchRequest:
+      properties:
+        platform:
+          anyOf:
+          - $ref: '#/components/schemas/Platform'
+          - type: 'null'
+        name:
+          anyOf:
+          - type: string
+            maxLength: 100
+            minLength: 1
+          - type: 'null'
+          title: Name
+        sort_order:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Sort Order
+        enabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Enabled
+      type: object
+      title: CategoryPatchRequest
+      description: Body of ``PATCH /admin/categories/{id}``.
+    CommissionStatus:
+      type: string
+      enum:
+      - held
+      - available
+      - paid
+      - reversed
+      title: CommissionStatus
+      description: Lifecycle of one referral commission.
+    DepositCreate:
+      properties:
+        amount_cents:
+          type: integer
+          minimum: 1.0
+          title: Amount Cents
+        method:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Method
+        method_code:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Method Code
+        reference:
+          anyOf:
+          - type: string
+            maxLength: 128
+          - type: 'null'
+          title: Reference
+      type: object
+      required:
+      - amount_cents
+      title: DepositCreate
+      description: 'Body of ``POST /me/deposits``.
+
+
+        ``method_code`` is optional so older clients that only send a free-text
+
+        ``method`` keep working. When it is given, the server resolves the method
+
+        row and stores its name in ``method``.'
+    DepositView:
+      properties:
+        id:
+          type: integer
+          title: Id
+        public_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Public Id
+        amount_cents:
+          type: integer
+          title: Amount Cents
+        method:
+          type: string
+          title: Method
+        method_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Method Code
+        reference:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reference
+        bonus_cents:
+          type: integer
+          title: Bonus Cents
+        status:
+          type: string
+          title: Status
+        created_at:
+          type: string
+          title: Created At
+        decided_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Decided At
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Note
+      type: object
+      required:
+      - id
+      - public_id
+      - amount_cents
+      - method
+      - method_code
+      - reference
+      - bonus_cents
+      - status
+      - created_at
+      - decided_at
+      - note
+      title: DepositView
+      description: A deposit request as shown to its owner (no balance impact until
+        approved).
+    DripFeed:
+      properties:
+        runs:
+          type: integer
+          maximum: 100.0
+          minimum: 2.0
+          title: Runs
+        interval_minutes:
+          type: integer
+          maximum: 1440.0
+          minimum: 5.0
+          title: Interval Minutes
+      type: object
+      required:
+      - runs
+      - interval_minutes
+      title: DripFeed
+      description: Optional drip-feed schedule for an order.
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    KeyTestRequest:
+      properties:
+        key:
+          type: string
+          maxLength: 256
+          minLength: 8
+          title: Key
+      type: object
+      required:
+      - key
+      title: KeyTestRequest
+      description: "Body of ``POST /api-section/test`` \u2014 the key the customer\
+        \ pasted."
+    KeyTestResult:
+      properties:
+        ok:
+          type: boolean
+          title: Ok
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        balance:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Balance
+        currency:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Currency
+        key_prefix:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Key Prefix
+      type: object
+      required:
+      - ok
+      title: KeyTestResult
+      description: 'Result of a connection test. A failure is ``ok: false`` with ``error``.
+
+
+        The full key is never echoed back; ``key_prefix`` only identifies which key
+
+        was tested.'
+    LoginRequest:
+      properties:
+        identity:
+          type: string
+          maxLength: 254
+          minLength: 1
+          title: Identity
+          description: Username or email
+        password:
+          type: string
+          minLength: 1
+          title: Password
+      type: object
+      required:
+      - identity
+      - password
+      title: LoginRequest
+      description: Body of ``POST /auth/login``.
+    NoteRequest:
+      properties:
+        note:
+          type: string
+          maxLength: 500
+          minLength: 3
+          title: Note
+      type: object
+      required:
+      - note
+      title: NoteRequest
+      description: A mandatory operator note (deposit and refill rejections).
+    NotificationPrefsUpdate:
+      properties:
+        email_order_updates:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Email Order Updates
+        email_ticket_replies:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Email Ticket Replies
+        email_low_balance:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Email Low Balance
+      type: object
+      title: NotificationPrefsUpdate
+      description: 'Body of ``PUT /me/notification-prefs``.
+
+
+        Only the fields present in the request are changed; an omitted flag keeps
+
+        its current value. All three default to enabled for a new account.'
+    OrderCreate:
+      properties:
+        service_code:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Service Code
+        target:
+          type: string
+          maxLength: 2048
+          minLength: 3
+          title: Target
+          description: Profile, post or video link
+        quantity:
+          type: integer
+          maximum: 1000000.0
+          minimum: 1.0
+          title: Quantity
+        external_ref:
+          anyOf:
+          - type: string
+            maxLength: 128
+          - type: 'null'
+          title: External Ref
+        drip_feed:
+          anyOf:
+          - $ref: '#/components/schemas/DripFeed'
+          - type: 'null'
+      type: object
+      required:
+      - service_code
+      - target
+      - quantity
+      title: OrderCreate
+      description: Body of ``POST /orders``.
+    OrderPartialRequest:
+      properties:
+        delivered_quantity:
+          type: integer
+          minimum: 0.0
+          title: Delivered Quantity
+      type: object
+      required:
+      - delivered_quantity
+      title: OrderPartialRequest
+      description: Body of ``POST /admin/orders/{public_id}/partial``.
+    OrderStatus:
+      type: string
+      enum:
+      - pending
+      - in_progress
+      - awaiting
+      - completed
+      - partial
+      - refunded
+      - failed
+      - cancelled
+      - dead_letter
+      title: OrderStatus
+    OrderView:
+      properties:
+        id:
+          type: string
+          title: Id
+        platform:
+          type: string
+          title: Platform
+        service_code:
+          type: string
+          title: Service Code
+        target:
+          type: string
+          title: Target
+        target_id:
+          type: string
+          title: Target Id
+        target_kind:
+          type: string
+          title: Target Kind
+        quantity:
+          type: integer
+          title: Quantity
+        charge_cents:
+          type: integer
+          title: Charge Cents
+        refunded_cents:
+          type: integer
+          title: Refunded Cents
+        delivered_quantity:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Delivered Quantity
+        drip_runs:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Drip Runs
+        drip_interval_minutes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Drip Interval Minutes
+        status:
+          type: string
+          title: Status
+        attempts:
+          type: integer
+          title: Attempts
+        provider_ref:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider Ref
+        last_error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Last Error
+        external_ref:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: External Ref
+        created_at:
+          type: string
+          title: Created At
+        updated_at:
+          type: string
+          title: Updated At
+        completed_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Completed At
+      type: object
+      required:
+      - id
+      - platform
+      - service_code
+      - target
+      - target_id
+      - target_kind
+      - quantity
+      - charge_cents
+      - refunded_cents
+      - delivered_quantity
+      - drip_runs
+      - drip_interval_minutes
+      - status
+      - attempts
+      - provider_ref
+      - last_error
+      - external_ref
+      - created_at
+      - updated_at
+      - completed_at
+      title: OrderView
+      description: Public representation of an order (no internal locking fields).
+    OrdersPage:
+      properties:
+        orders:
+          items:
+            $ref: '#/components/schemas/OrderView'
+          type: array
+          title: Orders
+        counts:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Counts
+      type: object
+      required:
+      - orders
+      - counts
+      title: OrdersPage
+      description: '``GET /me/orders``: one page of orders plus per-tab counts.'
+    PaymentMethodCreateRequest:
+      properties:
+        code:
+          type: string
+          maxLength: 64
+          minLength: 1
+          pattern: ^[a-z0-9_]+$
+          title: Code
+        name:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Name
+        description:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Description
+        icon:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          title: Icon
+        kind:
+          $ref: '#/components/schemas/PaymentMethodKind'
+        min_cents:
+          type: integer
+          minimum: 1.0
+          title: Min Cents
+        bonus_bps:
+          type: integer
+          maximum: 2000.0
+          minimum: 0.0
+          title: Bonus Bps
+          default: 0
+        instructions:
+          anyOf:
+          - type: string
+            maxLength: 4000
+          - type: 'null'
+          title: Instructions
+        enabled:
+          type: boolean
+          title: Enabled
+          default: false
+        sort_order:
+          type: integer
+          title: Sort Order
+          default: 0
+      type: object
+      required:
+      - code
+      - name
+      - kind
+      - min_cents
+      title: PaymentMethodCreateRequest
+      description: 'Body of ``POST /admin/payment-methods``.
+
+
+        A ``gateway`` method may be saved, but never enabled: there is no gateway
+
+        adapter yet, so the route refuses that combination with a 409.'
+    PaymentMethodKind:
+      type: string
+      enum:
+      - manual
+      - gateway
+      title: PaymentMethodKind
+      description: 'How a deposit is settled.
+
+
+        ``manual`` needs an operator to check the transfer; ``gateway`` is stored
+
+        for a future payment-gateway adapter but can never be enabled until one is
+
+        connected.'
+    PaymentMethodPatchRequest:
+      properties:
+        code:
+          anyOf:
+          - type: string
+            maxLength: 64
+            minLength: 1
+            pattern: ^[a-z0-9_]+$
+          - type: 'null'
+          title: Code
+        name:
+          anyOf:
+          - type: string
+            maxLength: 100
+            minLength: 1
+          - type: 'null'
+          title: Name
+        description:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Description
+        icon:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          title: Icon
+        kind:
+          anyOf:
+          - $ref: '#/components/schemas/PaymentMethodKind'
+          - type: 'null'
+        min_cents:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+          title: Min Cents
+        bonus_bps:
+          anyOf:
+          - type: integer
+            maximum: 2000.0
+            minimum: 0.0
+          - type: 'null'
+          title: Bonus Bps
+        instructions:
+          anyOf:
+          - type: string
+            maxLength: 4000
+          - type: 'null'
+          title: Instructions
+        enabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Enabled
+        sort_order:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Sort Order
+      type: object
+      title: PaymentMethodPatchRequest
+      description: 'Body of ``PATCH /admin/payment-methods/{code}``: every editable
+        field.
+
+
+        Only the fields actually sent are applied. Enabling a ``gateway`` method is
+
+        rejected with a 409 by the route.'
+    PaymentMethodView:
+      properties:
+        code:
+          type: string
+          title: Code
+        name:
+          type: string
+          title: Name
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        icon:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Icon
+        kind:
+          type: string
+          title: Kind
+        min_cents:
+          type: integer
+          title: Min Cents
+        bonus_bps:
+          type: integer
+          title: Bonus Bps
+        instructions:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Instructions
+      type: object
+      required:
+      - code
+      - name
+      - description
+      - icon
+      - kind
+      - min_cents
+      - bonus_bps
+      - instructions
+      title: PaymentMethodView
+      description: An enabled payment method as offered to customers.
+    Platform:
+      type: string
+      enum:
+      - instagram
+      - tiktok
+      - youtube
+      - twitter
+      - facebook
+      title: Platform
+    PriceRuleCreateRequest:
+      properties:
+        service_code:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Service Code
+        role:
+          anyOf:
+          - $ref: '#/components/schemas/Role'
+          - type: 'null'
+        min_quantity:
+          type: integer
+          minimum: 0.0
+          title: Min Quantity
+          default: 0
+        discount_bps:
+          type: integer
+          maximum: 9000.0
+          minimum: 0.0
+          title: Discount Bps
+        enabled:
+          type: boolean
+          title: Enabled
+          default: true
+      type: object
+      required:
+      - discount_bps
+      title: PriceRuleCreateRequest
+      description: Body of ``POST /admin/price-rules``.
+    PriceRulePatchRequest:
+      properties:
+        service_code:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Service Code
+        role:
+          anyOf:
+          - $ref: '#/components/schemas/Role'
+          - type: 'null'
+        min_quantity:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Min Quantity
+        discount_bps:
+          anyOf:
+          - type: integer
+            maximum: 9000.0
+            minimum: 0.0
+          - type: 'null'
+          title: Discount Bps
+        enabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Enabled
+      type: object
+      title: PriceRulePatchRequest
+      description: Body of ``PATCH /admin/price-rules/{id}`` (edit or enable/disable).
+    RefillView:
+      properties:
+        id:
+          type: integer
+          title: Id
+        order_id:
+          type: string
+          title: Order Id
+        status:
+          type: string
+          title: Status
+        created_at:
+          type: string
+          title: Created At
+        decided_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Decided At
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Note
+      type: object
+      required:
+      - id
+      - order_id
+      - status
+      - created_at
+      - decided_at
+      - note
+      title: RefillView
+      description: A refill request as shown to its owner.
+    Role:
+      type: string
+      enum:
+      - customer
+      - reseller
+      - admin
+      title: Role
+    RoleUpdateRequest:
+      properties:
+        role:
+          $ref: '#/components/schemas/Role'
+      type: object
+      required:
+      - role
+      title: RoleUpdateRequest
+      description: Body of ``POST /admin/users/{public_id}/role``.
+    ServiceCreateRequest:
+      properties:
+        code:
+          type: string
+          maxLength: 64
+          minLength: 1
+          pattern: ^[a-z0-9_]+$
+          title: Code
+        platform:
+          $ref: '#/components/schemas/Platform'
+        target_kind:
+          $ref: '#/components/schemas/TargetKind'
+        action:
+          type: string
+          maxLength: 32
+          minLength: 1
+          title: Action
+        name:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: Name
+        description:
+          type: string
+          maxLength: 2000
+          title: Description
+          default: ''
+        min_quantity:
+          type: integer
+          minimum: 1.0
+          title: Min Quantity
+          default: 1
+        max_quantity:
+          type: integer
+          minimum: 1.0
+          title: Max Quantity
+          default: 1000000
+        price_per_1000_cents:
+          type: integer
+          minimum: 0.0
+          title: Price Per 1000 Cents
+          default: 0
+        cost_per_1000_cents:
+          type: integer
+          minimum: 0.0
+          title: Cost Per 1000 Cents
+          default: 0
+        provider_code:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Provider Code
+          default: manual
+        enabled:
+          type: boolean
+          title: Enabled
+          default: true
+        provider_service_id:
+          anyOf:
+          - type: string
+            maxLength: 128
+          - type: 'null'
+          title: Provider Service Id
+        fallback_provider_code:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Fallback Provider Code
+        fallback_provider_service_id:
+          anyOf:
+          - type: string
+            maxLength: 128
+          - type: 'null'
+          title: Fallback Provider Service Id
+        category_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Category Id
+        tier:
+          anyOf:
+          - type: string
+            maxLength: 32
+          - type: 'null'
+          title: Tier
+        refill_days:
+          type: integer
+          maximum: 3650.0
+          minimum: 0.0
+          title: Refill Days
+          default: 0
+        start_time_text:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Start Time Text
+        avg_time_minutes:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Avg Time Minutes
+        drip_feed_allowed:
+          type: boolean
+          title: Drip Feed Allowed
+          default: false
+        cancel_allowed:
+          type: boolean
+          title: Cancel Allowed
+          default: true
+        tags:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Tags
+        sort_order:
+          type: integer
+          title: Sort Order
+          default: 0
+        public_id:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+          title: Public Id
+          description: Customer-facing number; auto-assigned if omitted
+      type: object
+      required:
+      - code
+      - platform
+      - target_kind
+      - action
+      - name
+      title: ServiceCreateRequest
+      description: Body of ``POST /admin/services``.
+    ServicePatchRequest:
+      properties:
+        platform:
+          anyOf:
+          - $ref: '#/components/schemas/Platform'
+          - type: 'null'
+        target_kind:
+          anyOf:
+          - $ref: '#/components/schemas/TargetKind'
+          - type: 'null'
+        action:
+          anyOf:
+          - type: string
+            maxLength: 32
+            minLength: 1
+          - type: 'null'
+          title: Action
+        name:
+          anyOf:
+          - type: string
+            maxLength: 200
+            minLength: 1
+          - type: 'null'
+          title: Name
+        description:
+          anyOf:
+          - type: string
+            maxLength: 2000
+          - type: 'null'
+          title: Description
+        min_quantity:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+          title: Min Quantity
+        max_quantity:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+          title: Max Quantity
+        price_per_1000_cents:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Price Per 1000 Cents
+        cost_per_1000_cents:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Cost Per 1000 Cents
+        provider_code:
+          anyOf:
+          - type: string
+            maxLength: 64
+            minLength: 1
+          - type: 'null'
+          title: Provider Code
+        enabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Enabled
+        provider_service_id:
+          anyOf:
+          - type: string
+            maxLength: 128
+          - type: 'null'
+          title: Provider Service Id
+        fallback_provider_code:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Fallback Provider Code
+        fallback_provider_service_id:
+          anyOf:
+          - type: string
+            maxLength: 128
+          - type: 'null'
+          title: Fallback Provider Service Id
+        category_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Category Id
+        tier:
+          anyOf:
+          - type: string
+            maxLength: 32
+          - type: 'null'
+          title: Tier
+        refill_days:
+          anyOf:
+          - type: integer
+            maximum: 3650.0
+            minimum: 0.0
+          - type: 'null'
+          title: Refill Days
+        start_time_text:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Start Time Text
+        avg_time_minutes:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Avg Time Minutes
+        drip_feed_allowed:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Drip Feed Allowed
+        cancel_allowed:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Cancel Allowed
+        tags:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Tags
+        sort_order:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Sort Order
+        public_id:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+          title: Public Id
+      type: object
+      title: ServicePatchRequest
+      description: 'Body of ``PATCH /admin/services/{code}``: every editable catalog
+        field.
+
+
+        Only the fields the operator actually sent are applied (``model_fields_set``),
+
+        so an omitted field is left untouched while an explicit ``null`` clears it.'
+    SignupRequest:
+      properties:
+        username:
+          type: string
+          maxLength: 20
+          minLength: 3
+          pattern: ^[A-Za-z0-9_]+$
+          title: Username
+        email:
+          type: string
+          maxLength: 254
+          minLength: 3
+          title: Email
+        password:
+          type: string
+          minLength: 8
+          title: Password
+        accept_terms:
+          type: boolean
+          title: Accept Terms
+        referral_code:
+          anyOf:
+          - type: string
+            maxLength: 32
+          - type: 'null'
+          title: Referral Code
+      type: object
+      required:
+      - username
+      - email
+      - password
+      - accept_terms
+      title: SignupRequest
+      description: Body of ``POST /auth/signup``.
+    TargetKind:
+      type: string
+      enum:
+      - profile
+      - post
+      - video
+      - channel
+      - group
+      - group_post
+      - story
+      - playlist
+      title: TargetKind
+      description: What a submitted link points at.
+    TicketCategory:
+      type: string
+      enum:
+      - order
+      - payment
+      - refill
+      - api
+      - account
+      - other
+      title: TicketCategory
+      description: What a support ticket is about.
+    TicketCreateRequest:
+      properties:
+        subject:
+          type: string
+          maxLength: 120
+          minLength: 3
+          title: Subject
+        category:
+          $ref: '#/components/schemas/TicketCategory'
+        body:
+          type: string
+          maxLength: 5000
+          minLength: 5
+          title: Body
+        order_public_id:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Order Public Id
+        priority:
+          anyOf:
+          - $ref: '#/components/schemas/TicketPriority'
+          - type: 'null'
+      type: object
+      required:
+      - subject
+      - category
+      - body
+      title: TicketCreateRequest
+      description: 'Body of ``POST /me/tickets``.
+
+
+        There is no way for a customer to open an ``urgent`` ticket: ``urgent`` is
+
+        rejected here and reserved for staff triage.'
+    TicketPatchRequest:
+      properties:
+        status:
+          anyOf:
+          - $ref: '#/components/schemas/TicketStatus'
+          - type: 'null'
+        priority:
+          anyOf:
+          - $ref: '#/components/schemas/TicketPriority'
+          - type: 'null'
+        assigned_to:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Assigned To
+      type: object
+      title: TicketPatchRequest
+      description: 'Body of ``PATCH /admin/tickets/{public_id}``.
+
+
+        ``assigned_to`` is an admin ``public_id``; ``null`` or an empty string
+
+        unassigns the ticket.'
+    TicketPriority:
+      type: string
+      enum:
+      - low
+      - normal
+      - high
+      - urgent
+      title: TicketPriority
+      description: Triage level. Customers may never raise a ticket to ``urgent``.
+    TicketStatus:
+      type: string
+      enum:
+      - open
+      - pending_customer
+      - pending_staff
+      - resolved
+      - closed
+      title: TicketStatus
+      description: 'Ticket lifecycle: staff and customer take turns on the pending
+        states.'
+    UserStatus:
+      type: string
+      enum:
+      - active
+      - banned
+      title: UserStatus
+    UserView:
+      properties:
+        id:
+          type: string
+          title: Id
+        username:
+          type: string
+          title: Username
+        email:
+          type: string
+          title: Email
+        role:
+          type: string
+          title: Role
+        status:
+          type: string
+          title: Status
+        balance_cents:
+          type: integer
+          title: Balance Cents
+        referral_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Referral Code
+        created_at:
+          type: string
+          title: Created At
+        last_login_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Last Login At
+      type: object
+      required:
+      - id
+      - username
+      - email
+      - role
+      - status
+      - balance_cents
+      - referral_code
+      - created_at
+      - last_login_at
+      title: UserView
+      description: Public representation of a user (``password_hash`` is never included).
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+    WalletKind:
+      type: string
+      enum:
+      - deposit
+      - order_charge
+      - refund
+      - admin_credit
+      - admin_debit
+      - referral_commission
+      title: WalletKind
+    WalletPage:
+      properties:
+        balance_cents:
+          type: integer
+          title: Balance Cents
+        transactions:
+          items:
+            $ref: '#/components/schemas/WalletTransactionView'
+          type: array
+          title: Transactions
+      type: object
+      required:
+      - balance_cents
+      - transactions
+      title: WalletPage
+      description: '``GET /me/wallet``: current balance plus the most recent journal
+        rows.'
+    WalletTransactionView:
+      properties:
+        id:
+          type: integer
+          title: Id
+        kind:
+          type: string
+          title: Kind
+        amount_cents:
+          type: integer
+          title: Amount Cents
+        balance_after_cents:
+          type: integer
+          title: Balance After Cents
+        order_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Order Id
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Note
+        created_at:
+          type: string
+          title: Created At
+      type: object
+      required:
+      - id
+      - kind
+      - amount_cents
+      - balance_after_cents
+      - order_id
+      - note
+      - created_at
+      title: WalletTransactionView
+      description: One wallet journal row as shown to its owner.
+    WebhookCreateRequest:
+      properties:
+        url:
+          type: string
+          maxLength: 2048
+          minLength: 8
+          title: Url
+        events:
+          items:
+            type: string
+          type: array
+          maxItems: 32
+          minItems: 1
+          title: Events
+      type: object
+      required:
+      - url
+      - events
+      title: WebhookCreateRequest
+      description: Body of ``POST /me/webhooks``.

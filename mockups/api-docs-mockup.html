@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API Reference &mdash; Social Media Service Panel</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+         background: #f2f4f7; color: #1d1f25; }
+  .hero { background: #fff; border-bottom: 1px solid #e3e6ea; padding: 28px 40px 24px; }
+  .hero h1 { margin: 0 0 4px; font-size: 34px; }
+  .ver { display: inline-block; background: #3f4354; color: #fff; border-radius: 6px;
+          padding: 2px 9px; font-size: 13px; vertical-align: middle; margin-left: 8px; }
+  .spec { display: inline-block; background: #a9d94e; color: #fff; border-radius: 6px;
+          padding: 2px 9px; font-size: 13px; vertical-align: middle; margin-left: 4px; }
+  .spec-link { color: #547fc0; font-size: 13px; text-decoration: none; }
+  main { max-width: 1200px; margin: 26px auto 80px; padding: 0 30px; }
+  .section-title { font-size: 24px; margin: 30px 0 14px; }
+  details.section { background: #fff; border-radius: 8px; box-shadow: 0 1px 2px rgba(16,24,40,.06);
+        padding: 14px 18px; margin-bottom: 24px; }
+  summary.section { cursor: pointer; list-style: none; display: flex; align-items: center;
+        font-size: 20px; color: #1d1f25; }
+  summary.section .chev { margin-left: auto; transform: rotate(180deg); font-family: monospace; color:#676e7a; }
+  details.section:not([open]) summary.section .chev { transform: none; }
+  .op-row { display: flex; gap: 12px; align-items: center; padding: 8px 10px; border-top: 1px solid #f1f3f5;
+        background: #fbfcfd; cursor: pointer; }
+  details.op > summary { list-style: none; display: flex; gap: 12px; align-items: center;
+        padding: 8px 10px; border-radius: 6px; background: #f7fafc; border: 1px solid #e6ebf0;
+        margin-top: 4px; }
+  .method { min-width: 59px; text-align: center; color: #fff; font-weight: 700; font-size: 12px;
+        padding: 8px 12px; border-radius: 6px; }
+  .path { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px;
+        color: #1d1f25; word-break: break-all; }
+  .opname { color: #54607a; font-size: 13px; white-space: nowrap; }
+  .chev2 { margin-left: auto; color: #676e7a; font-family: monospace; transform: rotate(180deg); }
+  details.op:not([open]) summary .chev2 { transform: none; }
+  .op-body { padding: 14px 18px 18px 34px; border-left: 2px solid #e6ebf0; margin-top: 2px; }
+  .op-body h4 { margin: 10px 0 6px; font-size: 15px; }
+  code.inline, .code { background: #eef1f4; border-radius: 4px; padding: 1px 5px;
+        font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; }
+  table.params { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13px; }
+  table.params th { text-align: left; padding: 6px 8px; border-bottom: 1px solid #d9dee4;
+        color: #54607a; font-weight: 600; background: #f7fafc; }
+  table.params td { padding: 6px 8px; border-bottom: 1px solid #eef1f4; vertical-align: top; }
+  .required { color: #d3455b; font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; }
+  footer { text-align: center; color: #8a92a0; font-size: 12px; margin-top: 40px; }
+  @media (max-width: 720px) { .path { font-size: 12px } .opname { display: none } }
+</style>
+</head>
+<body>
+<div class="hero">
+  <h1>Social Media Service Panel <span class="ver">1.0.0</span> <span class="spec">OAS 3.1</span></h1>
+  <a class="spec-link" href="#">openapi.yaml</a>
+</div>
+<main>
+
+<details class="section" open><summary class="section">auth <span class="chev">&#9662;</span></summary>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/auth/login</span>
+          <span class="opname">Login</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/auth/logout</span>
+          <span class="opname">Logout</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/auth/me</span>
+          <span class="opname">Me</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/auth/signup</span>
+          <span class="opname">Signup</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+</details>
+<details class="section" open><summary class="section">me <span class="chev">&#9662;</span></summary>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/me/api-keys</span>
+          <span class="opname">List Api Keys</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/me/api-keys</span>
+          <span class="opname">Create Api Key</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/me/api-keys/{key_id}/revoke</span>
+          <span class="opname">Revoke Api Key</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/me/deposits</span>
+          <span class="opname">My Deposits</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/me/deposits</span>
+          <span class="opname">Create Deposit</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/me/orders</span>
+          <span class="opname">My Orders</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/me/orders/{public_id}</span>
+          <span class="opname">My Order</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/me/orders/{public_id}/cancel</span>
+          <span class="opname">Cancel My Order</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/me/orders/{public_id}/refill</span>
+          <span class="opname">Request Refill</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/me/payment-methods</span>
+          <span class="opname">My Payment Methods</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/me/wallet</span>
+          <span class="opname">My Wallet</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+</details>
+<details class="section" open><summary class="section">api-section <span class="chev">&#9662;</span></summary>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/api-section/docs</span>
+          <span class="opname">Api Docs</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/api-section/keys</span>
+          <span class="opname">List Api Keys</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/api-section/keys/generate</span>
+          <span class="opname">Generate Api Key</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/api-section/keys/{key_id}/revoke</span>
+          <span class="opname">Revoke Api Key</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/api-section/test</span>
+          <span class="opname">Test Api Key</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+</details>
+<details class="section" open><summary class="section">tickets <span class="chev">&#9662;</span></summary>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/me/tickets/{public_id}</span>
+          <span class="opname">Get My Ticket</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/me/tickets/{public_id}/close</span>
+          <span class="opname">Close My Ticket</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/me/tickets/{public_id}/reply</span>
+          <span class="opname">Reply To My Ticket</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/me/tickets</span>
+          <span class="opname">List My Tickets</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/me/tickets</span>
+          <span class="opname">Create Ticket</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/tickets/attachments/{attachment_id}</span>
+          <span class="opname">Download Attachment</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+</details>
+<details class="section" open><summary class="section">notifications <span class="chev">&#9662;</span></summary>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/me/notification-prefs</span>
+          <span class="opname">Get Notification Prefs</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#f1812e">PUT</span>
+          <span class="path">/me/notification-prefs</span>
+          <span class="opname">Update Notification Prefs</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/me/webhooks</span>
+          <span class="opname">List Webhooks</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/me/webhooks</span>
+          <span class="opname">Create Webhook</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/me/webhooks/{webhook_id}/disable</span>
+          <span class="opname">Disable Webhook</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/me/webhooks/{webhook_id}/test</span>
+          <span class="opname">Test Webhook</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+</details>
+<details class="section" open><summary class="section">referrals <span class="chev">&#9662;</span></summary>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/me/referrals/withdraw</span>
+          <span class="opname">Withdraw Referrals</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/me/referrals</span>
+          <span class="opname">My Referrals</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+</details>
+<details class="section" open><summary class="section">admin <span class="chev">&#9662;</span></summary>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/tickets/stats</span>
+          <span class="opname">Ticket Stats</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/tickets/{public_id}</span>
+          <span class="opname">Get Ticket</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#f1812e">PATCH</span>
+          <span class="path">/admin/tickets/{public_id}</span>
+          <span class="opname">Update Ticket</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/tickets/{public_id}/reply</span>
+          <span class="opname">Reply As Staff</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/notifications/{notification_id}/retry</span>
+          <span class="opname">Retry Notification</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/audit</span>
+          <span class="opname">List Audit</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/canned-responses</span>
+          <span class="opname">List Canned Responses</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/canned-responses</span>
+          <span class="opname">Create Canned Response</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#f1812e">PATCH</span>
+          <span class="path">/admin/canned-responses/{canned_id}</span>
+          <span class="opname">Patch Canned Response</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/categories</span>
+          <span class="opname">List Admin Categories</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/categories</span>
+          <span class="opname">Create Category</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#f1812e">PATCH</span>
+          <span class="path">/admin/categories/{category_id}</span>
+          <span class="opname">Patch Category</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/deposits</span>
+          <span class="opname">List Deposits</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/deposits/{deposit_id}</span>
+          <span class="opname">Get Deposit</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/deposits/{deposit_id}/approve</span>
+          <span class="opname">Approve Deposit</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/deposits/{deposit_id}/reject</span>
+          <span class="opname">Reject Deposit</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/jobs</span>
+          <span class="opname">List Jobs</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/jobs/{name}/run</span>
+          <span class="opname">Run Job</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/notifications</span>
+          <span class="opname">List Notifications</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/orders</span>
+          <span class="opname">List Admin Orders</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/orders/{public_id}</span>
+          <span class="opname">Get Admin Order</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/orders/{public_id}/cancel</span>
+          <span class="opname">Admin Cancel Order</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/orders/{public_id}/complete</span>
+          <span class="opname">Admin Complete Order</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/orders/{public_id}/partial</span>
+          <span class="opname">Admin Partial Order</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/orders/{public_id}/resend</span>
+          <span class="opname">Admin Resend Order</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/payment-methods</span>
+          <span class="opname">List Payment Methods</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/payment-methods</span>
+          <span class="opname">Create Payment Method</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#f1812e">PATCH</span>
+          <span class="path">/admin/payment-methods/{code}</span>
+          <span class="opname">Patch Payment Method</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/price-rules</span>
+          <span class="opname">List Admin Price Rules</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/price-rules</span>
+          <span class="opname">Create Price Rule</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#f1812e">PATCH</span>
+          <span class="path">/admin/price-rules/{rule_id}</span>
+          <span class="opname">Patch Price Rule</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/providers</span>
+          <span class="opname">List Providers</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/providers/poll-now</span>
+          <span class="opname">Poll Providers Now</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/providers/{code}/check-balance</span>
+          <span class="opname">Check Provider Balance</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/providers/{code}/sync-services</span>
+          <span class="opname">Sync Provider Services</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/referrals</span>
+          <span class="opname">List Referrals</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/refills</span>
+          <span class="opname">List Admin Refills</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/refills/{refill_id}/done</span>
+          <span class="opname">Mark Refill Done</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/refills/{refill_id}/reject</span>
+          <span class="opname">Reject Refill</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/search</span>
+          <span class="opname">Admin Search</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/services</span>
+          <span class="opname">List Admin Services</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/services</span>
+          <span class="opname">Create Service</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/services/bulk</span>
+          <span class="opname">Bulk Services</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#f1812e">PATCH</span>
+          <span class="path">/admin/services/{code}</span>
+          <span class="opname">Patch Service</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/tickets</span>
+          <span class="opname">List Tickets</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/users</span>
+          <span class="opname">List Users</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/users/{public_id}</span>
+          <span class="opname">Get User</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/users/{public_id}/balance</span>
+          <span class="opname">Adjust Balance</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/users/{public_id}/ban</span>
+          <span class="opname">Ban User</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/users/{public_id}/role</span>
+          <span class="opname">Set User Role</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/admin/users/{public_id}/unban</span>
+          <span class="opname">Unban User</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/wallet-transactions</span>
+          <span class="opname">List Wallet Transactions</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+</details>
+<details class="section" open><summary class="section">analytics <span class="chev">&#9662;</span></summary>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/analytics/customers</span>
+          <span class="opname">Customers Breakdown</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/analytics/daily</span>
+          <span class="opname">Daily</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/analytics/export.csv</span>
+          <span class="opname">Export Csv</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/analytics/ops</span>
+          <span class="opname">Operational Health</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/analytics/platforms</span>
+          <span class="opname">Platforms Breakdown</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/analytics/services</span>
+          <span class="opname">Services Breakdown</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/admin/analytics/summary</span>
+          <span class="opname">Summary</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+</details>
+<details class="section" open><summary class="section">api <span class="chev">&#9662;</span></summary>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/api/v2</span>
+          <span class="opname">Api V2</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+</details>
+<details class="section" open><summary class="section">default <span class="chev">&#9662;</span></summary>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/healthz</span>
+          <span class="opname">Healthz</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/orders</span>
+          <span class="opname">List Orders</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/orders</span>
+          <span class="opname">Create Order</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/orders/{public_id}</span>
+          <span class="opname">Get Order</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/orders/{public_id}/cancel</span>
+          <span class="opname">Cancel Order</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#49cc90">POST</span>
+          <span class="path">/orders/{public_id}/complete</span>
+          <span class="opname">Complete Order</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/orders/{public_id}/events</span>
+          <span class="opname">Get Order Events</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/services</span>
+          <span class="opname">List Services</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/services/{code}/quote</span>
+          <span class="opname">Quote Service</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+<details class="op"><summary>
+          <span class="method" style="background:#61b7d6">GET</span>
+          <span class="path">/stats</span>
+          <span class="opname">Stats</span>
+          <span class="chev2">&#9662;</span>
+        </summary></details>
+</details>
+<footer>Generated from app.openapi() &mdash; mockup preview of the API docs page</footer></main></body></html>
