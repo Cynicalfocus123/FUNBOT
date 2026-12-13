@@ -1272,7 +1272,8 @@ const VIEW_TITLES = {
   invoice: "Invoice",
   support: "Support",
   updates: "Updates",
-  api: "API"
+  api: "API",
+  settings: "Notifications"
 };
 
 async function initDashboard() {
@@ -1283,6 +1284,7 @@ async function initDashboard() {
   paintUser(SESSION_USER);
   bindChrome();
   await renderView();
+  await refreshSupportBadge();
 
   const params = new URLSearchParams(location.search);
   if (params.get("placed") === "1") toast("Order placed — delivery starts shortly.", "success");
@@ -1295,7 +1297,17 @@ function paintUser(user) {
   if ($("userName")) $("userName").textContent = user.username;
   if ($("avatarInitial")) $("avatarInitial").textContent = avatarInitial(user);
   if ($("userEmail")) $("userEmail").textContent = user.email;
+  paintAdminLink(user);
   paintBalance();
+}
+
+/* The operator entrance is only visible to administrators. */
+function paintAdminLink(user) {
+  const link = $("adminPanelLink");
+  if (!link) return;
+  const isAdmin = !!user && user.role === "admin";
+  link.classList.toggle("hidden", !isAdmin);
+  link.classList.toggle("flex", isAdmin);
 }
 
 function paintBalance() {
@@ -1466,6 +1478,13 @@ async function renderView() {
     if (bar) bar.classList.toggle("opacity-0", !active);
   });
 
+  if (route !== "api") stateApiSection.createdKey = "";
+  if (route !== "settings") {
+    stateSettings.createdSecret = "";
+    stateSettings.createdUrl = "";
+  }
+  if (route !== "support") stateSupport.openId = "";
+
   if (route === "orders") {
     host.innerHTML = ordersView();
     await loadOrders();
@@ -1478,8 +1497,26 @@ async function renderView() {
   } else if (route === "wallet") {
     host.innerHTML = walletView();
     await loadWalletView();
+  } else if (route === "support") {
+    host.innerHTML = supportView();
+    await setupSupport();
+  } else if (route === "affiliate") {
+    host.innerHTML = affiliateView();
+    await setupAffiliate();
+  } else if (route === "api") {
+    host.innerHTML = apiSectionView();
+    await setupApiSection();
+  } else if (route === "settings") {
+    host.innerHTML = settingsView();
+    await setupSettings();
+  } else if (route === "invoice") {
+    host.innerHTML = invoiceView();
+    await setupInvoice();
+  } else if (route === "updates") {
+    host.innerHTML = updatesView();
   } else {
-    host.innerHTML = comingSoonView(VIEW_TITLES[route] || "Coming soon");
+    host.innerHTML = ordersView();
+    await loadOrders();
   }
   window.scrollTo(0, 0);
   if ($("pageCrumb")) $("pageCrumb").textContent = VIEW_TITLES[route] || "Orders";
@@ -1715,6 +1752,7 @@ function startOrdersRefresh() {
   if (ordersTimer) clearInterval(ordersTimer);
   ordersTimer = setInterval(() => {
     if (currentRoute() === "orders" && $("ordersTableHost")) loadOrders();
+    refreshSupportBadge();
   }, 30000);
 }
 
@@ -2865,18 +2903,1054 @@ function showDepositError(message) {
   error.classList.remove("hidden");
 }
 
-/* --------------------------------------------------------------- coming soon */
-function comingSoonView(title) {
+/* ================================================ CUSTOMER ACCOUNT SECTIONS
+   Support, affiliate, API, notifications, invoice and updates (task 17).
+   Every user-supplied string is escaped before it is inserted into HTML. */
+
+function csCard(title, body, footer) {
   return (
-    '<div class="mx-auto max-w-xl rounded-2xl border border-slate-200/80 bg-white p-10 text-center shadow-sm">' +
-    '<span class="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-blue-50 text-blue-600"><i class="fa-solid fa-wand-magic-sparkles text-lg"></i></span>' +
-    '<h1 class="mt-4 text-xl font-extrabold text-[#0F172A]">' + escapeHtml(title) + "</h1>" +
-    '<p class="mt-2 text-sm text-slate-500">This section is not connected yet. Orders, services and the wallet are fully live.</p>' +
-    '<a href="#orders" class="mt-5 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"><i class="fa-solid fa-arrow-left text-xs"></i>Back to orders</a></div>'
+    '<section class="rounded-2xl border border-slate-200/80 bg-white shadow-sm">' +
+    (title
+      ? '<div class="flex flex-wrap items-center gap-2 border-b border-slate-100 px-5 py-3">' +
+        '<h2 class="text-sm font-extrabold text-[#0F172A]">' + escapeHtml(title) + "</h2>" +
+        (footer || "") + "</div>"
+      : "") +
+    '<div class="p-5">' + body + "</div></section>"
+  );
+}
+
+function csDate(value) {
+  return value ? formatDate(value) : "—";
+}
+
+function csEmpty(icon, title, text) {
+  return (
+    '<div class="flex flex-col items-center gap-2 px-6 py-10 text-center">' +
+    '<span class="grid h-11 w-11 place-items-center rounded-2xl bg-slate-100 text-slate-400"><i class="' + icon + '"></i></span>' +
+    '<p class="text-sm font-semibold text-slate-700">' + escapeHtml(title) + "</p>" +
+    (text ? '<p class="text-xs text-slate-400">' + escapeHtml(text) + "</p>" : "") +
+    "</div>"
+  );
+}
+
+function csHeader(title, subtitle, extra) {
+  return (
+    '<header class="flex flex-wrap items-end gap-3"><div>' +
+    '<h1 class="text-xl font-extrabold tracking-tight text-[#0F172A] sm:text-2xl">' + escapeHtml(title) + "</h1>" +
+    '<p class="mt-1 text-sm text-slate-500">' + escapeHtml(subtitle) + "</p></div>" +
+    '<div class="ml-auto flex flex-wrap items-center gap-2">' + (extra || "") + "</div></header>"
+  );
+}
+
+function csError(err) {
+  return '<div class="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600">' +
+    escapeHtml(errorText(err)) + "</div>";
+}
+
+/* --------------------------------------------------------------- support */
+const SUPPORT_STATUS_TABS = [
+  { key: "all", label: "All" },
+  { key: "open", label: "Open" },
+  { key: "pending_staff", label: "Awaiting us" },
+  { key: "pending_customer", label: "Awaiting you" },
+  { key: "resolved", label: "Resolved" },
+  { key: "closed", label: "Closed" }
+];
+const SUPPORT_CATEGORIES = [
+  { value: "order", label: "Order" },
+  { value: "payment", label: "Payment" },
+  { value: "refill", label: "Refill" },
+  { value: "api", label: "API" },
+  { value: "account", label: "Account" },
+  { value: "other", label: "Other" }
+];
+//: Mirrors SMM_TICKET_MAX_ATTACHMENTS / SMM_TICKET_MAX_ATTACHMENT_BYTES defaults.
+const SUPPORT_MAX_FILES = 3;
+const SUPPORT_MAX_FILE_BYTES = 2 * 1024 * 1024;
+const stateSupport = { status: "all", openId: "", composing: false, tickets: [], orders: [] };
+
+function ticketStatusPill(status) {
+  const styles = {
+    open: ["bg-blue-50 text-blue-700 ring-blue-200", "Open"],
+    pending_staff: ["bg-amber-50 text-amber-700 ring-amber-200", "Awaiting us"],
+    pending_customer: ["bg-violet-50 text-violet-700 ring-violet-200", "Awaiting you"],
+    resolved: ["bg-emerald-50 text-emerald-700 ring-emerald-200", "Resolved"],
+    closed: ["bg-slate-100 text-slate-600 ring-slate-200", "Closed"]
+  };
+  const pair = styles[String(status)] || styles.open;
+  return '<span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset ' + pair[0] + '">' +
+    '<span class="h-1.5 w-1.5 rounded-full bg-current opacity-70"></span>' + escapeHtml(pair[1]) + "</span>";
+}
+
+function supportTabs() {
+  return SUPPORT_STATUS_TABS.map((tab) => {
+    const active = stateSupport.status === tab.key;
+    return '<button type="button" data-support-status="' + tab.key + '" class="inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ' +
+      (active ? "bg-blue-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200") + '">' +
+      escapeHtml(tab.label) + "</button>";
+  }).join("");
+}
+
+function supportView() {
+  const thread = !!stateSupport.openId;
+  return (
+    '<div class="space-y-5">' +
+    csHeader(
+      "Support",
+      "Open a ticket, follow the thread and reply to our team.",
+      thread
+        ? '<button type="button" id="supportBack" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"><i class="fa-solid fa-arrow-left mr-1"></i>All tickets</button>'
+        : '<button type="button" id="supportNew" class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700"><i class="fa-solid fa-plus mr-1"></i>New ticket</button>'
+    ) +
+    (thread
+      ? '<div id="supportBody"></div>'
+      : '<div id="supportComposer" class="hidden"></div><div id="supportBody"></div>') +
+    "</div>"
+  );
+}
+
+function supportComposer(orderOptions) {
+  return csCard(
+    "New ticket",
+    '<div class="grid gap-3 sm:grid-cols-2">' +
+    '<label class="block"><span class="mb-1 block text-xs font-semibold text-slate-500">Subject</span>' +
+    '<input id="ticketSubject" maxlength="120" placeholder="What can we help with?" class="' + FIELD_INPUT + '"></label>' +
+    '<label class="block"><span class="mb-1 block text-xs font-semibold text-slate-500">Category</span>' +
+    '<select id="ticketCategory" class="' + FIELD_INPUT + '">' +
+    SUPPORT_CATEGORIES.map((item) => '<option value="' + item.value + '">' + escapeHtml(item.label) + "</option>").join("") +
+    "</select></label>" +
+    '<label class="block sm:col-span-2"><span class="mb-1 block text-xs font-semibold text-slate-500">Related order (optional)</span>' +
+    '<select id="ticketOrder" class="' + FIELD_INPUT + '">' + orderOptions + "</select></label>" +
+    '<label class="block sm:col-span-2"><span class="mb-1 block text-xs font-semibold text-slate-500">Message</span>' +
+    '<textarea id="ticketBody" rows="5" maxlength="5000" placeholder="Tell us what happened…" class="' + FIELD_INPUT + '"></textarea></label>' +
+    '<label class="block sm:col-span-2"><span class="mb-1 block text-xs font-semibold text-slate-500">Attachments (optional, up to ' +
+    SUPPORT_MAX_FILES + " files, 2 MB each)</span>" +
+    '<input id="ticketFiles" type="file" multiple class="mt-1 block w-full text-xs text-slate-500"></label>' +
+    "</div>" +
+    '<div id="ticketFormError" class="mt-3 hidden rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600"></div>' +
+    '<div class="mt-4 flex gap-2"><button type="button" id="ticketCancel" class="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>' +
+    '<button type="button" id="ticketCreate" class="flex-1 rounded-xl bg-blue-600 py-2.5 text-sm font-bold text-white hover:bg-blue-700">Open ticket</button></div>'
+  );
+}
+
+function supportListHtml() {
+  if (!stateSupport.tickets.length) {
+    return csCard("Your tickets", csEmpty("fa-regular fa-folder-open", "No tickets here", stateSupport.status === "all"
+      ? "Open one if something needs our attention."
+      : "Nothing in this state right now."));
+  }
+  const rows = stateSupport.tickets.map((ticket) =>
+    '<button type="button" data-support-open="' + escapeHtml(ticket.public_id) + '" class="flex w-full flex-wrap items-center gap-3 border-t border-slate-100 px-5 py-3.5 text-left transition hover:bg-slate-50/70">' +
+    '<span class="min-w-0 flex-1"><span class="block truncate text-sm font-semibold text-[#0F172A]">' + escapeHtml(ticket.subject) + "</span>" +
+    '<span class="mt-0.5 block text-[11px] text-slate-400">' + escapeHtml(titleCase(ticket.category)) + " · #" + escapeHtml(String(ticket.public_id).slice(0, 8)) +
+    " · " + escapeHtml(csDate(ticket.updated_at)) + "</span></span>" +
+    ticketStatusPill(ticket.status) +
+    '<i class="fa-solid fa-chevron-right text-[10px] text-slate-300"></i></button>'
+  ).join("");
+  return csCard("Your tickets", '<div class="-m-5">' + rows + "</div>",
+    '<span class="ml-auto text-[11px] text-slate-400">' + stateSupport.tickets.length + " ticket(s)</span>");
+}
+
+async function setupSupport() {
+  if (stateSupport.openId) {
+    await renderSupportThread(stateSupport.openId);
+    return;
+  }
+  const body = $("supportBody");
+  const composeHost = $("supportComposer");
+  if (!body) return;
+  body.innerHTML = '<div class="rounded-2xl border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-400">Loading tickets…</div>';
+
+  const tab = $("supportTabsHost");
+  try {
+    const query = new URLSearchParams({ limit: "100" });
+    if (stateSupport.status !== "all") query.set("status", stateSupport.status);
+    const [tickets, ordersPage] = await Promise.all([
+      api.get("/me/tickets?" + query.toString()),
+      api.get("/me/orders?status=all&limit=100").catch(() => ({ orders: [] }))
+    ]);
+    stateSupport.tickets = Array.isArray(tickets) ? tickets : [];
+    stateSupport.orders = Array.isArray(ordersPage.orders) ? ordersPage.orders : [];
+  } catch (err) {
+    body.innerHTML = csCard("Support", csError(err));
+    return;
+  }
+
+  const orderOptions = '<option value="">No order</option>' +
+    stateSupport.orders.map((order) =>
+      '<option value="' + escapeHtml(order.id) + '">' + escapeHtml("#" + String(order.id).slice(0, 8) + " · " + orderServiceName(order.service_code) + " · " + order.status) + "</option>"
+    ).join("");
+
+  body.innerHTML =
+    '<div class="space-y-4">' +
+    '<div class="flex flex-wrap gap-2 rounded-2xl border border-slate-200/80 bg-white p-3">' + supportTabs() + "</div>" +
+    supportListHtml() +
+    "</div>";
+
+  if (composeHost) {
+    composeHost.className = stateSupport.composing ? "" : "hidden";
+    composeHost.innerHTML = stateSupport.composing ? supportComposer(orderOptions) : "";
+    if (stateSupport.composing) bindSupportComposer();
+  }
+
+  const newButton = $("supportNew");
+  if (newButton) {
+    newButton.addEventListener("click", () => {
+      stateSupport.composing = !stateSupport.composing;
+      renderView();
+    });
+  }
+  const backButton = $("supportBack");
+  if (backButton) {
+    backButton.addEventListener("click", () => {
+      stateSupport.openId = "";
+      renderView();
+    });
+  }
+  document.querySelectorAll("[data-support-status]").forEach((button) => {
+    button.addEventListener("click", () => {
+      stateSupport.status = button.dataset.supportStatus;
+      renderView();
+    });
+  });
+  document.querySelectorAll("[data-support-open]").forEach((button) => {
+    button.addEventListener("click", () => {
+      stateSupport.openId = button.dataset.supportOpen;
+      stateSupport.composing = false;
+      renderView();
+    });
+  });
+}
+
+function ticketAttachmentLinks(attachments) {
+  return (attachments || []).map((file) =>
+    '<a href="' + escapeHtml(file.url) + '" target="_blank" rel="noopener" class="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-200">' +
+    '<i class="fa-solid fa-paperclip"></i>' + escapeHtml(file.original_name) + "</a>"
+  ).join(" ");
+}
+
+async function renderSupportThread(publicId) {
+  const body = $("supportBody");
+  if (!body) return;
+  body.innerHTML = '<div class="rounded-2xl border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-400">Loading the thread…</div>';
+  let ticket;
+  try {
+    ticket = await api.get("/me/tickets/" + encodeURIComponent(publicId));
+  } catch (err) {
+    body.innerHTML = csCard("Ticket", csError(err));
+    return;
+  }
+  const replies = (ticket.replies || []).map((reply) =>
+    '<div class="rounded-2xl border border-slate-200 p-4 ' + (reply.is_staff ? "bg-blue-50/40" : "bg-white") + '">' +
+    '<div class="flex items-center gap-2"><span class="text-xs font-bold text-ink">' + escapeHtml(reply.author.username) + "</span>" +
+    (reply.is_staff ? '<span class="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">support</span>' : "") +
+    '<span class="ml-auto text-[10px] text-slate-400">' + escapeHtml(csDate(reply.created_at)) + "</span></div>" +
+    '<p class="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-600">' + escapeHtml(reply.body) + "</p>" +
+    ((reply.attachments || []).length ? '<div class="mt-2 flex flex-wrap gap-1.5">' + ticketAttachmentLinks(reply.attachments) + "</div>" : "") +
+    "</div>"
+  ).join("");
+
+  const closed = ticket.status === "closed";
+  body.innerHTML =
+    '<div class="space-y-4">' +
+    csCard(
+      ticket.subject,
+      '<div class="flex flex-wrap items-center gap-2">' + ticketStatusPill(ticket.status) +
+      '<span class="text-[11px] text-slate-400">' + escapeHtml(titleCase(ticket.category)) + " · " + escapeHtml(csDate(ticket.created_at)) +
+      (ticket.order_public_id ? " · order #" + escapeHtml(String(ticket.order_public_id).slice(0, 8)) : "") + "</span></div>" +
+      '<div class="mt-4 space-y-3">' + (replies || csEmpty("fa-regular fa-comments", "No replies yet")) + "</div>",
+      '<span class="ml-auto">' + (closed ? "" : '<button type="button" id="ticketClose" class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-50">Close ticket</button>') + "</span>"
+    ) +
+    (closed
+      ? ""
+      : csCard(
+        "Reply",
+        '<textarea id="ticketReply" rows="4" maxlength="5000" placeholder="Write your reply…" class="' + FIELD_INPUT + '"></textarea>' +
+        '<label class="mt-3 block text-xs font-semibold text-slate-500">Attachments (up to ' + SUPPORT_MAX_FILES + " files, 2 MB each)" +
+        '<input id="ticketReplyFiles" type="file" multiple class="mt-1 block w-full text-xs text-slate-500"></label>' +
+        '<div id="ticketReplyError" class="mt-3 hidden rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600"></div>' +
+        '<button type="button" id="ticketReplySend" class="mt-3 w-full rounded-xl bg-blue-600 py-2.5 text-sm font-bold text-white hover:bg-blue-700">Send reply</button>'
+      )) +
+    "</div>";
+
+  const backButton = $("supportBack");
+  if (backButton) {
+    backButton.addEventListener("click", () => {
+      stateSupport.openId = "";
+      renderView();
+    });
+  }
+  const closeButton = $("ticketClose");
+  if (closeButton) {
+    closeButton.addEventListener("click", async () => {
+      if (!window.confirm("Close this ticket?")) return;
+      try {
+        await api.post("/me/tickets/" + encodeURIComponent(ticket.public_id) + "/close");
+        toast("Ticket closed.", "success");
+        await refreshSupportBadge();
+        renderView();
+      } catch (err) {
+        toast(errorText(err), "error");
+      }
+    });
+  }
+  const send = $("ticketReplySend");
+  if (send) {
+    send.addEventListener("click", async () => {
+      const errorBox = $("ticketReplyError");
+      const text = String(($("ticketReply") || {}).value || "").trim();
+      const files = ($("ticketReplyFiles") && $("ticketReplyFiles").files) || [];
+      if (errorBox) errorBox.classList.add("hidden");
+      if (text.length < 5) {
+        if (errorBox) {
+          errorBox.textContent = "Write at least 5 characters.";
+          errorBox.classList.remove("hidden");
+        }
+        return;
+      }
+      const form = new FormData();
+      form.append("body", text);
+      if (files.length > SUPPORT_MAX_FILES) {
+        if (errorBox) {
+          errorBox.textContent = "At most " + SUPPORT_MAX_FILES + " attachments.";
+          errorBox.classList.remove("hidden");
+        }
+        return;
+      }
+      for (const file of Array.from(files)) {
+        if (file.size > SUPPORT_MAX_FILE_BYTES) {
+          if (errorBox) {
+            errorBox.textContent = file.name + " is larger than 2 MB.";
+            errorBox.classList.remove("hidden");
+          }
+          return;
+        }
+        form.append("files", file);
+      }
+      send.disabled = true;
+      try {
+        await api.upload("/me/tickets/" + encodeURIComponent(ticket.public_id) + "/reply", form);
+        toast("Reply sent.", "success");
+        await refreshSupportBadge();
+        renderView();
+      } catch (err) {
+        if (errorBox) {
+          errorBox.textContent = errorText(err);
+          errorBox.classList.remove("hidden");
+        }
+      } finally {
+        send.disabled = false;
+      }
+    });
+  }
+}
+
+function bindSupportComposer() {
+  const cancel = $("ticketCancel");
+  if (cancel) {
+    cancel.addEventListener("click", () => {
+      stateSupport.composing = false;
+      renderView();
+    });
+  }
+  const create = $("ticketCreate");
+  if (!create) return;
+  create.addEventListener("click", async () => {
+    const errorBox = $("ticketFormError");
+    const showError = (message) => {
+      if (!errorBox) return;
+      errorBox.textContent = message;
+      errorBox.classList.remove("hidden");
+    };
+    if (errorBox) errorBox.classList.add("hidden");
+    const subject = String(($("ticketSubject") || {}).value || "").trim();
+    const category = String(($("ticketCategory") || {}).value || "other");
+    const body = String(($("ticketBody") || {}).value || "").trim();
+    const orderId = String(($("ticketOrder") || {}).value || "");
+    const files = ($("ticketFiles") && $("ticketFiles").files) || [];
+    if (subject.length < 3) return showError("Subject needs at least 3 characters.");
+    if (body.length < 5) return showError("Message needs at least 5 characters.");
+    if (files.length > SUPPORT_MAX_FILES) return showError("At most " + SUPPORT_MAX_FILES + " attachments.");
+    for (const file of Array.from(files)) {
+      if (file.size > SUPPORT_MAX_FILE_BYTES) return showError(file.name + " is larger than 2 MB.");
+    }
+    create.disabled = true;
+    try {
+      const ticket = await api.post("/me/tickets", {
+        subject: subject,
+        category: category,
+        body: body,
+        order_public_id: orderId || null
+      });
+      if (files.length) {
+        const form = new FormData();
+        form.append("body", "Files attached to this ticket.");
+        for (const file of Array.from(files)) form.append("files", file);
+        try {
+          await api.upload("/me/tickets/" + encodeURIComponent(ticket.public_id) + "/reply", form);
+        } catch (err) {
+          toast("Ticket opened, but the attachments failed: " + errorText(err), "error");
+        }
+      }
+      stateSupport.composing = false;
+      stateSupport.openId = ticket.public_id;
+      toast("Ticket opened.", "success");
+      await refreshSupportBadge();
+      renderView();
+    } catch (err) {
+      showError(errorText(err));
+    } finally {
+      create.disabled = false;
+    }
+  });
+}
+
+async function refreshSupportBadge() {
+  const badge = $("supportBadge");
+  if (!badge) return;
+  try {
+    const waiting = await api.get("/me/tickets?status=pending_customer&limit=500");
+    const count = Array.isArray(waiting) ? waiting.length : 0;
+    badge.textContent = count + (count === 1 ? " Message" : " Messages");
+    badge.classList.toggle("hidden", count === 0);
+  } catch (err) {
+    badge.classList.add("hidden");
+  }
+}
+
+/* ------------------------------------------------------------- affiliate */
+//: SMM_REFERRAL_MIN_PAYOUT_CENTS default; the backend is still authoritative
+//: and its 409 message (with the configured minimum) is shown on failure.
+const REFERRAL_MIN_PAYOUT_CENTS = 1000;
+
+function affiliateView() {
+  return (
+    '<div class="space-y-5">' +
+    csHeader("Affiliate Program", "Share your link, earn a commission on every order and withdraw to your wallet.") +
+    '<div id="affiliateBody" class="space-y-4"></div></div>'
+  );
+}
+
+async function setupAffiliate() {
+  const body = $("affiliateBody");
+  if (!body) return;
+  body.innerHTML = '<div class="rounded-2xl border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-400">Loading your referrals…</div>';
+  let data;
+  try {
+    data = await api.get("/me/referrals");
+  } catch (err) {
+    body.innerHTML = csCard("Affiliate Program", csError(err));
+    return;
+  }
+  const totals = data.totals || {};
+  const available = Number(totals.available_cents || 0);
+  const shareUrl = new URL(data.share_link, location.href).href;
+  const enough = available >= REFERRAL_MIN_PAYOUT_CENTS;
+  const commissionRows = (data.commissions || []).map((commission) =>
+    '<tr class="border-t border-slate-100">' +
+    '<td class="px-4 py-3 text-xs text-slate-500">' + escapeHtml(csDate(commission.created_at)) + "</td>" +
+    '<td class="px-4 py-3 text-xs font-semibold text-ink">' + escapeHtml(commission.referred_username || "—") + "</td>" +
+    '<td class="px-4 py-3 font-mono text-[11px] text-slate-500">' + escapeHtml(commission.order_id ? "#" + String(commission.order_id).slice(0, 8) : "—") + "</td>" +
+    '<td class="px-4 py-3 text-sm font-bold text-emerald-600">' + money(commission.amount_cents) + "</td>" +
+    '<td class="px-4 py-3">' + statusPill(commission.status === "available" ? "completed" : commission.status === "held" ? "pending" : commission.status === "paid" ? "completed" : "cancelled") +
+    '<span class="ml-2 text-[10px] text-slate-400">' + escapeHtml(titleCase(commission.status)) + "</span></td>" +
+    '<td class="px-4 py-3 text-[11px] text-slate-400">' + escapeHtml(csDate(commission.paid_at)) + "</td></tr>"
+  ).join("");
+
+  body.innerHTML =
+    csCard(
+      "Your referral link",
+      '<div class="flex flex-col gap-2 sm:flex-row">' +
+      '<input id="referralLink" readonly value="' + escapeHtml(shareUrl) + '" class="' + FIELD_INPUT + ' font-mono text-xs">' +
+      '<button type="button" id="referralCopy" class="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-700"><i class="fa-regular fa-copy mr-1"></i>Copy</button>' +
+      "</div>" +
+      '<p class="mt-2 text-[11px] text-slate-400">Code ' + escapeHtml(data.referral_code) + " · new customers get tracked to you automatically.</p>"
+    ) +
+    '<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">' +
+    '<div class="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm"><div class="text-[10px] font-bold uppercase tracking-wide text-slate-400">Referred users</div>' +
+    '<div class="mt-1.5 text-xl font-extrabold text-ink">' + whole(data.referred_users) + "</div></div>" +
+    '<div class="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm"><div class="text-[10px] font-bold uppercase tracking-wide text-slate-400">Held</div>' +
+    '<div class="mt-1.5 text-xl font-extrabold text-ink">' + money(totals.held_cents) + '</div><div class="text-[11px] text-slate-400">clears after the hold period</div></div>' +
+    '<div class="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm"><div class="text-[10px] font-bold uppercase tracking-wide text-slate-400">Available</div>' +
+    '<div class="mt-1.5 text-xl font-extrabold text-emerald-600">' + money(available) + "</div></div>" +
+    '<div class="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm"><div class="text-[10px] font-bold uppercase tracking-wide text-slate-400">Paid</div>' +
+    '<div class="mt-1.5 text-xl font-extrabold text-ink">' + money(totals.paid_cents) + "</div></div>" +
+    "</div>" +
+    csCard(
+      "Withdraw",
+      '<div class="flex flex-wrap items-center gap-3">' +
+      '<div class="min-w-0 flex-1"><div class="text-sm font-semibold text-ink">Available ' + money(available) + "</div>" +
+      '<div class="text-[11px] text-slate-400">Minimum withdrawal ' + money(REFERRAL_MIN_PAYOUT_CENTS) + " · paid straight into your wallet.</div></div>" +
+      '<button type="button" id="referralWithdraw" ' + (enough ? "" : "disabled ") +
+      'class="rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:bg-slate-300">Withdraw to wallet</button>' +
+      "</div>",
+      ""
+    ) +
+    csCard("Commissions",
+      commissionRows
+        ? '<div class="-m-5 overflow-x-auto"><table class="w-full min-w-[720px] text-left"><thead class="bg-slate-50/70 text-[10px] uppercase tracking-wide text-slate-400"><tr>' +
+          '<th class="px-4 py-2.5 font-semibold">Date</th><th class="px-4 py-2.5 font-semibold">Referred user</th>' +
+          '<th class="px-4 py-2.5 font-semibold">Order</th><th class="px-4 py-2.5 font-semibold">Amount</th>' +
+          '<th class="px-4 py-2.5 font-semibold">Status</th><th class="px-4 py-2.5 font-semibold">Paid</th></tr></thead><tbody>' +
+          commissionRows + "</tbody></table></div>"
+        : csEmpty("fa-solid fa-gift", "No commissions yet", "Share your link to earn on your referrals' orders."));
+
+  const copyButton = $("referralCopy");
+  if (copyButton) {
+    copyButton.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        toast("Referral link copied.", "success");
+      } catch (err) {
+        const field = $("referralLink");
+        if (field) {
+          field.select();
+          toast("Press Ctrl+C to copy the selected link.", "info");
+        }
+      }
+    });
+  }
+  const withdraw = $("referralWithdraw");
+  if (withdraw) {
+    withdraw.addEventListener("click", async () => {
+      withdraw.disabled = true;
+      try {
+        const result = await api.post("/me/referrals/withdraw");
+        toast("Moved " + money(result.amount_cents || result.net_cents || available) + " to your wallet.", "success");
+        await loadWalletData().catch(() => {});
+        renderView();
+      } catch (err) {
+        toast(errorText(err), "error");
+        withdraw.disabled = false;
+      }
+    });
+  }
+}
+
+/* ------------------------------------------------------------ shared field */
+const FIELD_INPUT = "mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50";
+
+/* ------------------------------------------------------------------- API */
+const stateApiSection = { createdKey: "", createdPrefix: "", test: null };
+
+function apiSectionView() {
+  return (
+    '<div class="space-y-5">' +
+    csHeader("API", "Create reseller API keys, test a connection and read the API documentation.") +
+    '<div id="apiBody" class="space-y-4"></div></div>'
+  );
+}
+
+function apiKeyRows(keys) {
+  if (!keys.length) return csEmpty("fa-solid fa-key", "No API keys yet", "Create one to place orders through the reseller API.");
+  const rows = keys.map((key) =>
+    '<tr class="border-t border-slate-100">' +
+    '<td class="px-4 py-3 font-mono text-xs text-slate-600">' + escapeHtml(key.prefix) + "…</td>" +
+    '<td class="px-4 py-3 text-xs font-semibold text-ink">' + escapeHtml(key.name || "—") + "</td>" +
+    '<td class="px-4 py-3">' + (key.status === "active"
+      ? '<span class="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-700">Active</span>'
+      : '<span class="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-500">Revoked</span>') + "</td>" +
+    '<td class="px-4 py-3 text-[11px] text-slate-500">' + escapeHtml(csDate(key.created_at)) + "</td>" +
+    '<td class="px-4 py-3 text-[11px] text-slate-500">' + (key.last_used_at ? escapeHtml(csDate(key.last_used_at)) : "never") + "</td>" +
+    '<td class="px-4 py-3 text-xs font-semibold text-ink">' + whole(key.orders_count) + "</td>" +
+    '<td class="px-4 py-3 text-xs font-bold text-amber-600">' + money(key.spend_cents) + "</td>" +
+    '<td class="px-4 py-3">' + (key.status === "active"
+      ? '<button type="button" data-api-revoke="' + key.id + '" data-prefix="' + escapeHtml(key.prefix) + '" class="rounded-lg border border-rose-200 px-2.5 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50">Revoke</button>'
+      : "") + "</td></tr>"
+  ).join("");
+  return '<div class="-m-5 overflow-x-auto"><table class="w-full min-w-[860px] text-left"><thead class="bg-slate-50/70 text-[10px] uppercase tracking-wide text-slate-400"><tr>' +
+    '<th class="px-4 py-2.5 font-semibold">Prefix</th><th class="px-4 py-2.5 font-semibold">Name</th>' +
+    '<th class="px-4 py-2.5 font-semibold">Status</th><th class="px-4 py-2.5 font-semibold">Created</th>' +
+    '<th class="px-4 py-2.5 font-semibold">Last used</th><th class="px-4 py-2.5 font-semibold">Orders</th>' +
+    '<th class="px-4 py-2.5 font-semibold">Spend</th><th class="px-4 py-2.5 font-semibold"></th></tr></thead><tbody>' +
+    rows + "</tbody></table></div>";
+}
+
+function apiDocsHtml(docs) {
+  if (!docs) return csEmpty("fa-solid fa-book", "No documentation available");
+  const actions = (docs.actions || []).map((entry) => {
+    const parameterRows = (entry.parameters || []).map((parameter) =>
+      '<tr class="border-t border-slate-100"><td class="px-2 py-1.5 font-mono text-[11px] text-slate-600">' + escapeHtml(parameter.name) + "</td>" +
+      '<td class="px-2 py-1.5 text-[11px] ' + (parameter.required ? "font-bold text-rose-600" : "text-slate-400") + '">' + (parameter.required ? "yes" : "no") + "</td>" +
+      '<td class="px-2 py-1.5 text-[11px] text-slate-500">' + escapeHtml(parameter.description) + "</td></tr>"
+    ).join("");
+    const parameterTable = parameterRows
+      ? '<div class="mt-3 overflow-x-auto"><table class="w-full min-w-[520px] text-left"><thead class="text-[10px] uppercase tracking-wide text-slate-400"><tr>' +
+        '<th class="px-2 py-1.5 font-semibold">Parameter</th><th class="px-2 py-1.5 font-semibold">Required</th><th class="px-2 py-1.5 font-semibold">Description</th></tr></thead><tbody>' +
+        parameterRows + "</tbody></table></div>"
+      : "";
+    return (
+      '<details class="rounded-xl border border-slate-200 p-3">' +
+      '<summary class="flex cursor-pointer flex-wrap items-center gap-2 text-sm font-bold text-ink">' +
+      '<i class="fa-solid fa-chevron-right text-[10px] text-slate-400"></i>' + escapeHtml(entry.action) +
+      '<span class="text-[11px] font-normal text-slate-400">' + escapeHtml(entry.description) + "</span></summary>" +
+      parameterTable +
+      '<div class="mt-3 grid gap-2 lg:grid-cols-2">' +
+      '<div><div class="text-[10px] font-bold uppercase tracking-wide text-slate-400">Example request</div>' +
+      '<pre class="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded-xl bg-slate-900 p-3 text-[10px] leading-relaxed text-emerald-200">' +
+      escapeHtml(JSON.stringify(entry.example_request, null, 2)) + "</pre></div>" +
+      '<div><div class="text-[10px] font-bold uppercase tracking-wide text-slate-400">Example response</div>' +
+      '<pre class="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-[10px] leading-relaxed text-slate-600">' +
+      escapeHtml(JSON.stringify(entry.example_response, null, 2)) + "</pre></div></div>" +
+      "</details>"
+    );
+  }).join("");
+  return (
+    '<div class="space-y-3">' +
+    '<div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3">' +
+    '<div class="flex flex-wrap items-center gap-2"><span class="rounded-lg bg-slate-900 px-2 py-1 text-[10px] font-bold uppercase text-white">' + escapeHtml(docs.method) + "</span>" +
+    '<code class="break-all font-mono text-xs text-slate-700">' + escapeHtml(docs.url) + "</code></div>" +
+    '<p class="mt-2 text-[11px] leading-relaxed text-slate-500">' + escapeHtml(docs.authentication) + " Content types: " +
+    escapeHtml((docs.content_types || []).join(", ")) + ". Currency: " + escapeHtml(docs.currency) + ".</p></div>" +
+    actions + "</div>"
+  );
+}
+
+async function setupApiSection() {
+  const body = $("apiBody");
+  if (!body) return;
+  body.innerHTML = '<div class="rounded-2xl border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-400">Loading your API section…</div>';
+  let keys = [];
+  let docs = null;
+  try {
+    const results = await Promise.all([api.get("/api-section/keys"), api.get("/api-section/docs")]);
+    keys = results[0] || [];
+    docs = results[1];
+  } catch (err) {
+    body.innerHTML = csCard("API", csError(err));
+    return;
+  }
+
+  const created = stateApiSection.createdKey
+    ? '<div class="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">' +
+      '<div class="text-[11px] font-bold uppercase tracking-wide text-amber-700">Copy this key now — it is shown once</div>' +
+      '<div class="mt-2 flex flex-col gap-2 sm:flex-row">' +
+      '<input id="apiCreatedKey" readonly value="' + escapeHtml(stateApiSection.createdKey) + '" class="' + FIELD_INPUT + ' font-mono text-xs">' +
+      '<button type="button" id="apiCopyCreated" class="rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-bold text-white hover:bg-amber-600">Copy</button>' +
+      "</div></div>"
+    : "";
+
+  const testBox = stateApiSection.test && stateApiSection.test.ok
+    ? '<div class="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">Connection OK · key ' +
+      escapeHtml(stateApiSection.test.key_prefix || "") + " · balance " + escapeHtml(stateApiSection.test.balance || "0.00") + " " +
+      escapeHtml(stateApiSection.test.currency || "USD") + "</div>"
+    : (stateApiSection.test
+      ? '<div class="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600">' +
+        escapeHtml(stateApiSection.test.error || "The test failed.") + "</div>"
+      : "");
+
+  body.innerHTML =
+    csCard("Create a key",
+      '<div class="flex flex-col gap-2 sm:flex-row sm:items-end">' +
+      '<label class="min-w-0 flex-1"><span class="mb-1 block text-xs font-semibold text-slate-500">Name</span>' +
+      '<input id="apiKeyName" maxlength="100" placeholder="e.g. my shop integration" class="' + FIELD_INPUT + '"></label>' +
+      '<button type="button" id="apiKeyCreate" class="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-700">Create key</button>' +
+      "</div>" +
+      '<p class="mt-2 text-[11px] text-slate-400">Up to five active keys. The secret is shown once and only its hash is stored.</p>' +
+      created) +
+    csCard("Your keys", apiKeyRows(keys),
+      '<span class="ml-auto text-[11px] text-slate-400">' + keys.length + " key(s)</span>") +
+    csCard("Test connection",
+      '<label class="block"><span class="mb-1 block text-xs font-semibold text-slate-500">Paste an API key</span>' +
+      '<input id="apiTestKey" class="' + FIELD_INPUT + ' font-mono text-xs" placeholder="smm_…"></label>' +
+      '<button type="button" id="apiTestRun" class="mt-3 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-800">Test connection</button>' +
+      testBox) +
+    csCard("Documentation", apiDocsHtml(docs));
+
+  const create = $("apiKeyCreate");
+  if (create) {
+    create.addEventListener("click", async () => {
+      const name = String(($("apiKeyName") || {}).value || "").trim();
+      if (!name) {
+        toast("Give the key a name first.", "error");
+        return;
+      }
+      create.disabled = true;
+      try {
+        const result = await api.post("/api-section/keys/generate", { name: name });
+        stateApiSection.createdKey = result.key;
+        stateApiSection.createdPrefix = result.prefix;
+        toast("API key created. Copy it now.", "success");
+        renderView();
+      } catch (err) {
+        toast(errorText(err), "error");
+      } finally {
+        create.disabled = false;
+      }
+    });
+  }
+  const copyCreated = $("apiCopyCreated");
+  if (copyCreated) {
+    copyCreated.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(stateApiSection.createdKey);
+        toast("API key copied.", "success");
+      } catch (err) {
+        const field = $("apiCreatedKey");
+        if (field) {
+          field.select();
+          toast("Press Ctrl+C to copy the selected key.", "info");
+        }
+      }
+    });
+  }
+  document.querySelectorAll("[data-api-revoke]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      if (!window.confirm("Revoke the key starting with " + button.dataset.prefix + "? This cannot be undone.")) return;
+      try {
+        await api.post("/api-section/keys/" + button.dataset.apiRevoke + "/revoke");
+        toast("API key revoked.", "success");
+        renderView();
+      } catch (err) {
+        toast(errorText(err), "error");
+      }
+    });
+  });
+  const testRun = $("apiTestRun");
+  if (testRun) {
+    testRun.addEventListener("click", async () => {
+      const key = String(($("apiTestKey") || {}).value || "").trim();
+      if (!key) {
+        toast("Paste a key to test.", "error");
+        return;
+      }
+      testRun.disabled = true;
+      try {
+        stateApiSection.test = await api.post("/api-section/test", { key: key });
+      } catch (err) {
+        stateApiSection.test = { ok: false, error: errorText(err) };
+      } finally {
+        testRun.disabled = false;
+      }
+      renderView();
+    });
+  }
+}
+
+/* ----------------------------------------------------------- notifications */
+const NOTIFICATION_EVENT_OPTIONS = [
+  "order.completed", "order.partial", "order.cancelled", "order.failed",
+  "ticket.staff_reply", "deposit.approved", "deposit.rejected", "balance.low",
+  "provider.low_balance", "order.stuck"
+];
+const NOTIFICATION_PREFS = [
+  { key: "email_order_updates", title: "Order updates", text: "E-mail me when an order completes, partially delivers, fails or is cancelled." },
+  { key: "email_ticket_replies", title: "Support replies", text: "E-mail me when support answers one of my tickets." },
+  { key: "email_low_balance", title: "Low balance alerts", text: "Warn me when my wallet runs low so a delivery is not interrupted." }
+];
+const stateSettings = { prefs: null, webhooks: [], createdSecret: "", createdUrl: "" };
+
+function settingsView() {
+  return (
+    '<div class="space-y-5">' +
+    csHeader("Notifications", "Choose which e-mails you receive and where webhooks are delivered.") +
+    '<div id="settingsBody" class="space-y-4"></div></div>'
+  );
+}
+
+function settingsPrefsHtml(prefs) {
+  return NOTIFICATION_PREFS.map((item) =>
+    '<label class="flex cursor-pointer items-start gap-3 border-t border-slate-100 px-5 py-3.5 first:border-t-0">' +
+    '<input type="checkbox" data-pref="' + item.key + '"' + (prefs[item.key] ? " checked" : "") +
+    ' class="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600">' +
+    '<span class="min-w-0"><span class="block text-sm font-semibold text-ink">' + escapeHtml(item.title) + "</span>" +
+    '<span class="block text-[11px] text-slate-400">' + escapeHtml(item.text) + "</span></span></label>"
+  ).join("");
+}
+
+function settingsWebhooksHtml(webhooks) {
+  if (!webhooks.length) return csEmpty("fa-solid fa-plug", "No webhooks yet", "Add one to receive signed event notifications.");
+  return webhooks.map((webhook) =>
+    '<div class="border-t border-slate-100 px-5 py-3.5 first:border-t-0">' +
+    '<div class="flex flex-wrap items-center gap-2">' +
+    '<span class="min-w-0 flex-1 break-all font-mono text-xs text-slate-700">' + escapeHtml(webhook.url) + "</span>" +
+    (webhook.enabled
+      ? '<span class="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-700">Enabled</span>'
+      : '<span class="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-500">Disabled</span>') +
+    "</div>" +
+    '<div class="mt-1 flex flex-wrap gap-1">' + (webhook.events || []).map((event) =>
+      '<span class="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">' + escapeHtml(event) + "</span>").join("") + "</div>" +
+    '<div class="mt-2 flex flex-wrap items-center gap-2">' +
+    '<span class="text-[10px] text-slate-400">added ' + escapeHtml(csDate(webhook.created_at)) + "</span>" +
+    '<span class="ml-auto flex gap-1.5">' +
+    (webhook.enabled
+      ? '<button type="button" data-webhook-test="' + webhook.id + '" class="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">Send test</button>' +
+        '<button type="button" data-webhook-disable="' + webhook.id + '" class="rounded-lg border border-rose-200 px-2.5 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50">Disable</button>'
+      : "") +
+    "</span></div></div>"
+  ).join("");
+}
+
+async function setupSettings() {
+  const body = $("settingsBody");
+  if (!body) return;
+  body.innerHTML = '<div class="rounded-2xl border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-400">Loading notification settings…</div>';
+  try {
+    const results = await Promise.all([api.get("/me/notification-prefs"), api.get("/me/webhooks")]);
+    stateSettings.prefs = results[0] || {};
+    stateSettings.webhooks = Array.isArray(results[1]) ? results[1] : [];
+  } catch (err) {
+    body.innerHTML = csCard("Notifications", csError(err));
+    return;
+  }
+
+  const secretBox = stateSettings.createdSecret
+    ? '<div class="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">' +
+      '<div class="text-[11px] font-bold uppercase tracking-wide text-amber-700">Signing secret — shown once</div>' +
+      '<div class="mt-2 flex flex-col gap-2 sm:flex-row">' +
+      '<input id="webhookSecret" readonly value="' + escapeHtml(stateSettings.createdSecret) + '" class="' + FIELD_INPUT + ' font-mono text-xs">' +
+      '<button type="button" id="webhookSecretCopy" class="rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-bold text-white hover:bg-amber-600">Copy</button>' +
+      "</div><p class=\"mt-1 text-[11px] text-amber-700\">Use it to verify the X-Signature header on " +
+      escapeHtml(stateSettings.createdUrl) + ".</p></div>"
+    : "";
+
+  const eventChecks = NOTIFICATION_EVENT_OPTIONS.map((event) =>
+    '<label class="flex items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600">' +
+    '<input type="checkbox" data-webhook-event="' + escapeHtml(event) + '"' + (event === "order.completed" ? " checked" : "") +
+    ' class="h-3.5 w-3.5 rounded border-slate-300 text-blue-600">' + escapeHtml(event) + "</label>"
+  ).join("");
+
+  body.innerHTML =
+    csCard("E-mail notifications", '<div class="-m-5">' + settingsPrefsHtml(stateSettings.prefs) + "</div>") +
+    csCard("Webhooks",
+      '<div class="-m-5">' + settingsWebhooksHtml(stateSettings.webhooks) + "</div>" +
+      '<div class="mt-4 rounded-xl border border-slate-200 p-3">' +
+      '<div class="text-[10px] font-bold uppercase tracking-wide text-slate-400">New webhook</div>' +
+      '<label class="mt-2 block"><span class="mb-1 block text-xs font-semibold text-slate-500">URL (https)</span>' +
+      '<input id="webhookUrl" class="' + FIELD_INPUT + '" placeholder="https://example.com/hooks/smm"></label>' +
+      '<div class="mt-2 flex flex-wrap gap-1.5">' + eventChecks + "</div>" +
+      '<button type="button" id="webhookCreate" class="mt-3 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-700">Add webhook</button>' +
+      secretBox + "</div>") ;
+
+  document.querySelectorAll("[data-pref]").forEach((checkbox) => {
+    checkbox.addEventListener("change", async () => {
+      const next = {};
+      NOTIFICATION_PREFS.forEach((item) => {
+        const node = document.querySelector('[data-pref="' + item.key + '"]');
+        next[item.key] = !!(node && node.checked);
+      });
+      try {
+        stateSettings.prefs = await api.put("/me/notification-prefs", next);
+        toast("Preferences saved.", "success");
+      } catch (err) {
+        toast(errorText(err), "error");
+      }
+    });
+  });
+
+  const create = $("webhookCreate");
+  if (create) {
+    create.addEventListener("click", async () => {
+      const url = String(($("webhookUrl") || {}).value || "").trim();
+      const events = Array.from(document.querySelectorAll("[data-webhook-event]"))
+        .filter((node) => node.checked)
+        .map((node) => node.dataset.webhookEvent);
+      if (!url) {
+        toast("Enter the webhook URL.", "error");
+        return;
+      }
+      if (!events.length) {
+        toast("Pick at least one event.", "error");
+        return;
+      }
+      create.disabled = true;
+      try {
+        const result = await api.post("/me/webhooks", { url: url, events: events });
+        stateSettings.createdSecret = result.secret || "";
+        stateSettings.createdUrl = result.url || url;
+        toast("Webhook added. Copy the signing secret now.", "success");
+        renderView();
+      } catch (err) {
+        toast(errorText(err), "error");
+      } finally {
+        create.disabled = false;
+      }
+    });
+  }
+  const secretCopy = $("webhookSecretCopy");
+  if (secretCopy) {
+    secretCopy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(stateSettings.createdSecret);
+        toast("Secret copied.", "success");
+      } catch (err) {
+        const field = $("webhookSecret");
+        if (field) {
+          field.select();
+          toast("Press Ctrl+C to copy the selected secret.", "info");
+        }
+      }
+    });
+  }
+  document.querySelectorAll("[data-webhook-test]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      try {
+        const result = await api.post("/me/webhooks/" + button.dataset.webhookTest + "/test");
+        toast("Test event queued (notification " + result.notification_id + ").", "success");
+      } catch (err) {
+        toast(errorText(err), "error");
+      }
+    });
+  });
+  document.querySelectorAll("[data-webhook-disable]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      if (!window.confirm("Disable this webhook? It can be re-enabled only by adding it again.")) return;
+      try {
+        await api.post("/me/webhooks/" + button.dataset.webhookDisable + "/disable");
+        toast("Webhook disabled.", "success");
+        renderView();
+      } catch (err) {
+        toast(errorText(err), "error");
+      }
+    });
+  });
+}
+
+/* --------------------------------------------------------------- invoice */
+function invoiceView() {
+  return (
+    '<div class="space-y-5">' +
+    csHeader("Invoice", "Your deposit transactions grouped by month.", '<span id="invoiceDownloadHost"></span>') +
+    '<div id="invoiceBody" class="space-y-4"></div></div>'
+  );
+}
+
+function csvCell(value) {
+  const text = value == null ? "" : String(value);
+  return /^[=+\-@]/.test(text) ? "'" + text : text;
+}
+
+function depositCsv(transactions) {
+  const header = ["date", "kind", "amount_usd", "balance_after_usd", "note"];
+  const lines = [header.join(",")];
+  transactions.forEach((tx) => {
+    lines.push([
+      csvCell(tx.created_at),
+      csvCell(tx.kind),
+      csvCell((Number(tx.amount_cents) / 100).toFixed(2)),
+      csvCell((Number(tx.balance_after_cents) / 100).toFixed(2)),
+      csvCell(tx.note || "")
+    ].map((cell) => '"' + String(cell).replace(/"/g, '""') + '"').join(","));
+  });
+  return lines.join("\r\n");
+}
+
+async function setupInvoice() {
+  const body = $("invoiceBody");
+  if (!body) return;
+  body.innerHTML = '<div class="rounded-2xl border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-400">Loading your invoices…</div>';
+  let wallet;
+  try {
+    wallet = await api.get("/me/wallet");
+  } catch (err) {
+    body.innerHTML = csCard("Invoice", csError(err));
+    return;
+  }
+  const deposits = (wallet.transactions || []).filter((tx) => tx.kind === "deposit");
+  const months = new Map();
+  deposits.forEach((tx) => {
+    const month = String(tx.created_at || "").slice(0, 7);
+    if (!months.has(month)) months.set(month, []);
+    months.get(month).push(tx);
+  });
+
+  const monthCards = Array.from(months.entries()).map(([month, rows]) => {
+    const total = rows.reduce((sum, tx) => sum + Number(tx.amount_cents || 0), 0);
+    const items = rows.map((tx) =>
+      '<tr class="border-t border-slate-100"><td class="px-4 py-2.5 text-xs text-slate-500">' + escapeHtml(csDate(tx.created_at)) + "</td>" +
+      '<td class="px-4 py-2.5 text-sm font-bold text-emerald-600">' + money(tx.amount_cents) + "</td>" +
+      '<td class="px-4 py-2.5 text-[11px] text-slate-500">' + escapeHtml(tx.note || "deposit") + "</td>" +
+      '<td class="px-4 py-2.5 text-[11px] text-slate-400">' + money(tx.balance_after_cents) + "</td></tr>"
+    ).join("");
+    return csCard(
+      month || "Unknown month",
+      '<div class="flex flex-wrap items-center gap-2">' +
+      '<span class="text-xs text-slate-500">' + rows.length + " deposit(s)</span>" +
+      '<span class="ml-auto text-lg font-extrabold text-ink">' + money(total) + "</span></div>" +
+      '<div class="-m-5 mt-2 overflow-x-auto"><table class="w-full min-w-[560px] text-left"><thead class="bg-slate-50/70 text-[10px] uppercase tracking-wide text-slate-400"><tr>' +
+      '<th class="px-4 py-2 font-semibold">Date</th><th class="px-4 py-2 font-semibold">Amount</th>' +
+      '<th class="px-4 py-2 font-semibold">Note</th><th class="px-4 py-2 font-semibold">Balance after</th></tr></thead><tbody>' +
+      items + "</tbody></table></div>"
+    );
+  }).join("");
+
+  body.innerHTML =
+    (deposits.length
+      ? '<p class="text-[11px] text-slate-400">Last 50 transactions from your wallet — download the CSV for the full deposit list.</p>' +
+        monthCards
+      : csCard("Invoice", csEmpty("fa-solid fa-file-invoice", "No deposits yet", "Approved deposits appear here as invoices.")));
+
+  const downloadHost = $("invoiceDownloadHost");
+  if (downloadHost) {
+    downloadHost.innerHTML = deposits.length
+      ? '<button type="button" id="invoiceDownload" class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700"><i class="fa-solid fa-download mr-1"></i>Download CSV</button>'
+      : "";
+    const button = $("invoiceDownload");
+    if (button) {
+      button.addEventListener("click", () => {
+        const blob = new Blob([depositCsv(deposits)], { type: "text/csv;charset=utf-8" });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = "deposit-invoices.csv";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(link.href);
+        toast("CSV downloaded (last 50 transactions).", "success");
+      });
+    }
+  }
+}
+
+/* --------------------------------------------------------------- updates */
+function updatesView() {
+  const entries = [
+    {
+      date: "2026-12",
+      title: "Support desk, affiliate payouts and the reseller API dashboard",
+      points: [
+        "Open and follow support tickets with attachments, right from the dashboard.",
+        "Referral earnings can be withdrawn to the wallet once they clear the minimum.",
+        "API keys get per-key order counts, spend, documentation and a connection test.",
+        "Deposit invoices can be downloaded as CSV, grouped by month."
+      ]
+    },
+    {
+      date: "2026-11",
+      title: "Smarter buy page",
+      points: [
+        "Choose a service, paste the link and type any quantity — the charge follows the live quote.",
+        "Service details (rate, limits, start time, refill) are shown before you order."
+      ]
+    },
+    {
+      date: "2026-10",
+      title: "Notifications and scheduled jobs",
+      points: [
+        "E-mail alerts for order updates, ticket replies and low balance.",
+        "Signed webhooks for your own integrations.",
+        "Background jobs keep provider balances and stuck orders in check."
+      ]
+    }
+  ];
+  return (
+    '<div class="space-y-5">' +
+    csHeader("Updates", "What changed in the panel recently.") +
+    entries.map((entry) =>
+      '<section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">' +
+      '<div class="flex flex-wrap items-center gap-2"><span class="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-blue-600">' +
+      escapeHtml(entry.date) + '</span><h2 class="text-sm font-extrabold text-ink">' + escapeHtml(entry.title) + "</h2></div>" +
+      '<ul class="mt-3 space-y-1.5">' + entry.points.map((point) =>
+        '<li class="flex gap-2 text-xs leading-relaxed text-slate-500"><i class="fa-solid fa-check mt-0.5 text-emerald-500"></i><span>' +
+        escapeHtml(point) + "</span></li>").join("") + "</ul></section>"
+    ).join("") +
+    "</div>"
   );
 }
 
 /* ------------------------------------------------------------- page routing */
+
+
 document.addEventListener("DOMContentLoaded", () => {
   applyBrand();
   const page = document.body.dataset.page;

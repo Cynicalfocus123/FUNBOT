@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from .admin.routes import router as admin_router
 from .analytics.routes import router as analytics_router
+from .apikeys.dashboard import router as api_dashboard_router
 from .apikeys.reseller import router as api_v2_router
 from .apikeys.routes import router as api_keys_router
 from .auth.deps import get_current_user, get_optional_user, require_admin_access
@@ -139,6 +140,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(me_router)
     app.include_router(api_keys_router)
+    app.include_router(api_dashboard_router)
     app.include_router(tickets_router)
     app.include_router(notify_router)
     app.include_router(referrals_router)
@@ -392,7 +394,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         "service.html",
         "auth.html",
         "dashboard.html",
+        "admin.html",
         "app.js",
+        "admin.js",
         "data.js",
         "api.js",
     )

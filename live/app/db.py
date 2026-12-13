@@ -484,6 +484,14 @@ CREATE TABLE IF NOT EXISTS drip_runs (
 CREATE INDEX IF NOT EXISTS ix_drip_runs_due ON drip_runs(started_at, scheduled_at);
 """
 
+# Version 12 records which customer API key placed an order, so the API
+# dashboard can show per-key usage and spend. Website orders keep NULL.
+# Additive only: ``orders`` gains one nullable column and one index.
+_DDL_V12 = """
+ALTER TABLE orders ADD COLUMN api_key_id INTEGER NULL REFERENCES api_keys(id);
+CREATE INDEX IF NOT EXISTS ix_orders_api_key ON orders(api_key_id, id);
+"""
+
 # Ordered (version, DDL) pairs. Never edit an entry once it has shipped: append
 # a new version instead so deployed databases can catch up step by step.
 _MIGRATIONS: list[tuple[int, str]] = [
@@ -498,6 +506,7 @@ _MIGRATIONS: list[tuple[int, str]] = [
     (9, _DDL_V9),
     (10, _DDL_V10),
     (11, _DDL_V11),
+    (12, _DDL_V12),
 ]
 
 

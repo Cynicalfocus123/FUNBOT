@@ -3,6 +3,11 @@
 A key is shown once, then only its prefix and metadata remain visible. Creation
 and revocation both write an ``audit_log`` row in the same transaction as the
 change; the raw key is never written to the audit trail.
+
+The two operations live in :func:`issue_key` / :func:`revoke_key` so the API
+dashboard (``app/apikeys/dashboard.py``) reuses exactly the same rules — the
+five-active-key ceiling, the audit trail and the one-time secret — instead of
+reimplementing them.
 """
 
 from __future__ import annotations
@@ -29,14 +34,18 @@ def _client_ip(request: Request) -> str | None:
     return request.client.host if request.client else None
 
 
-@router.post("/api-keys", status_code=201)
-async def create_api_key(
-    payload: ApiKeyCreateRequest,
-    request: Request,
-    user: User = Depends(get_current_user),
+async def issue_key(
+    db: Database,
+    user: User,
+    name: str,
+    *,
+    ip: str | None = None,
 ) -> dict[str, object]:
-    """Create a key and return it **once**; only its hash is stored."""
-    db: Database = request.app.state.db
+    """Create a key, returning it (with the secret) exactly once.
+
+    Enforces ``MAX_ACTIVE_KEYS`` (429) and writes the ``api_key.create`` audit
+    row in the same transaction as the insert.
+    """
     raw_key = generate_key()
     prefix = key_prefix(raw_key)
     async with db.transaction() as conn:
@@ -56,7 +65,7 @@ async def create_api_key(
         cursor = await conn.execute(
             "INSERT INTO api_keys (user_id, prefix, key_hash, name, created_at)"
             " VALUES (?, ?, ?, ?, ?)",
-            (user.id, prefix, hash_key(raw_key), payload.name, iso()),
+            (user.id, prefix, hash_key(raw_key), name, iso()),
         )
         key_id = int(cursor.lastrowid or 0)
         await audit_record(
@@ -65,8 +74,8 @@ async def create_api_key(
             action="api_key.create",
             entity_type="api_key",
             entity_id=key_id,
-            after={"prefix": prefix, "name": payload.name},
-            ip=_client_ip(request),
+            after={"prefix": prefix, "name": name},
+            ip=ip,
         )
     row = await db.fetchone("SELECT * FROM api_keys WHERE id = ?", (key_id,))
     body = key_payload(row)
@@ -75,23 +84,18 @@ async def create_api_key(
     return body
 
 
-@router.get("/api-keys")
-async def list_api_keys(
-    request: Request, user: User = Depends(get_current_user)
-) -> list[dict[str, object]]:
-    """The caller's keys, newest first, without any secret material."""
-    rows = await request.app.state.db.fetchall(
-        "SELECT * FROM api_keys WHERE user_id = ? ORDER BY id DESC", (user.id,)
-    )
-    return [key_payload(row) for row in rows]
-
-
-@router.post("/api-keys/{key_id}/revoke")
-async def revoke_api_key(
-    key_id: int, request: Request, user: User = Depends(get_current_user)
+async def revoke_key(
+    db: Database,
+    user: User,
+    key_id: int,
+    *,
+    ip: str | None = None,
 ) -> dict[str, object]:
-    """Revoke one of the caller's keys. Revoking twice is a conflict."""
-    db: Database = request.app.state.db
+    """Revoke one of ``user``'s own keys (404 for someone else's key).
+
+    Revoking twice is a 409. The ``api_key.revoke`` audit row is written in the
+    same transaction as the update.
+    """
     row = await db.fetchone(
         "SELECT * FROM api_keys WHERE id = ? AND user_id = ?", (key_id, user.id)
     )
@@ -115,7 +119,40 @@ async def revoke_api_key(
             entity_id=key_id,
             before={"revoked_at": None},
             after={"revoked_at": now, "prefix": row["prefix"]},
-            ip=_client_ip(request),
+            ip=ip,
         )
     refreshed = await db.fetchone("SELECT * FROM api_keys WHERE id = ?", (key_id,))
     return key_payload(refreshed)
+
+
+@router.post("/api-keys", status_code=201)
+async def create_api_key(
+    payload: ApiKeyCreateRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+) -> dict[str, object]:
+    """Create a key and return it **once**; only its hash is stored."""
+    return await issue_key(
+        request.app.state.db, user, payload.name, ip=_client_ip(request)
+    )
+
+
+@router.get("/api-keys")
+async def list_api_keys(
+    request: Request, user: User = Depends(get_current_user)
+) -> list[dict[str, object]]:
+    """The caller's keys, newest first, without any secret material."""
+    rows = await request.app.state.db.fetchall(
+        "SELECT * FROM api_keys WHERE user_id = ? ORDER BY id DESC", (user.id,)
+    )
+    return [key_payload(row) for row in rows]
+
+
+@router.post("/api-keys/{key_id}/revoke")
+async def revoke_api_key(
+    key_id: int, request: Request, user: User = Depends(get_current_user)
+) -> dict[str, object]:
+    """Revoke one of the caller's keys. Revoking twice is a conflict."""
+    return await revoke_key(
+        request.app.state.db, user, key_id, ip=_client_ip(request)
+    )

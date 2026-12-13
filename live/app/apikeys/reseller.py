@@ -12,7 +12,7 @@ doors. Everything a key can reach is scoped to the key owner's own orders.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -104,7 +104,13 @@ async def _service_row(db: Database, reference: str) -> Any:
     return row
 
 
-async def _services(db: Database, user: User) -> list[dict[str, Any]]:
+async def _services(
+    request: Request,
+    db: Database,
+    user: User,
+    params: dict[str, Any],
+    api_key_id: int | None,
+) -> list[dict[str, Any]]:
     """The enabled catalog priced for the key owner's role."""
     rows = await db.list_catalog()
     rules = await db.list_price_rules()
@@ -129,9 +135,14 @@ async def _services(db: Database, user: User) -> list[dict[str, Any]]:
     return catalogue
 
 
-async def _add(request: Request, user: User, params: dict[str, Any]) -> dict[str, Any]:
+async def _add(
+    request: Request,
+    db: Database,
+    user: User,
+    params: dict[str, Any],
+    api_key_id: int | None,
+) -> dict[str, Any]:
     """Queue an order through the shared POST /orders code path."""
-    db: Database = request.app.state.db
     reference = _text(params.get("service"))
     link = _text(params.get("link"))
     quantity = _int(params.get("quantity"))
@@ -163,7 +174,9 @@ async def _add(request: Request, user: User, params: dict[str, Any]) -> dict[str
     payload = OrderCreate(
         service_code=row["code"], target=link, quantity=quantity, drip_feed=drip
     )
-    order, _created = await place_order(request, user, payload)
+    order, _created = await place_order(
+        request, user, payload, api_key_id=api_key_id
+    )
     return {"order": order.public_id}
 
 
@@ -194,7 +207,13 @@ async def _order_status(
     }
 
 
-async def _status(db: Database, user: User, params: dict[str, Any]) -> dict[str, Any]:
+async def _status(
+    request: Request,
+    db: Database,
+    user: User,
+    params: dict[str, Any],
+    api_key_id: int | None,
+) -> dict[str, Any]:
     """One order, or a map of order -> status for a comma-separated batch."""
     batch = _text(params.get("orders"))
     if batch:
@@ -221,7 +240,13 @@ async def _status(db: Database, user: User, params: dict[str, Any]) -> dict[str,
     return payload if payload is not None else _error("order not found")
 
 
-async def _balance(db: Database, user: User) -> dict[str, Any]:
+async def _balance(
+    request: Request,
+    db: Database,
+    user: User,
+    params: dict[str, Any],
+    api_key_id: int | None,
+) -> dict[str, Any]:
     row = await db.fetchone(
         "SELECT balance_cents FROM users WHERE id = ?", (user.id,)
     )
@@ -229,7 +254,13 @@ async def _balance(db: Database, user: User) -> dict[str, Any]:
     return {"balance": cents_to_decimal(balance), "currency": CURRENCY}
 
 
-async def _refill(request: Request, user: User, params: dict[str, Any]) -> dict[str, Any]:
+async def _refill(
+    request: Request,
+    db: Database,
+    user: User,
+    params: dict[str, Any],
+    api_key_id: int | None,
+) -> dict[str, Any]:
     """Request a refill through the shared customer refill rules."""
     reference = _text(params.get("order"))
     if not reference:
@@ -238,7 +269,13 @@ async def _refill(request: Request, user: User, params: dict[str, Any]) -> dict[
     return {"refill": row["id"]}
 
 
-async def _cancel(request: Request, user: User, params: dict[str, Any]) -> dict[str, Any]:
+async def _cancel(
+    request: Request,
+    db: Database,
+    user: User,
+    params: dict[str, Any],
+    api_key_id: int | None,
+) -> dict[str, Any]:
     """Cancel up to ``MAX_BATCH_ORDERS`` of the owner's pending orders."""
     raw = _text(params.get("orders")) or _text(params.get("order"))
     if not raw:
@@ -267,6 +304,23 @@ async def _cancel(request: Request, user: User, params: dict[str, Any]) -> dict[
                 f"order in status {order.status.value} cannot be cancelled"
             )
     return {"cancel": result}
+
+
+#: Every action ``POST /api/v2`` can run. This registry is the single source of
+#: truth the API dashboard documentation is built from, so a new action cannot
+#: be added without appearing in ``GET /api-section/docs``.
+ActionHandler = Callable[
+    [Request, Database, User, dict[str, Any], "int | None"], Awaitable[Any]
+]
+
+ACTION_HANDLERS: dict[str, ActionHandler] = {
+    "services": _services,
+    "add": _add,
+    "status": _status,
+    "balance": _balance,
+    "refill": _refill,
+    "cancel": _cancel,
+}
 
 
 @router.post("/v2")
@@ -304,19 +358,12 @@ async def api_v2(request: Request) -> JSONResponse:
         return _ok(_error("account is banned"))
     await touch(db, key_row["id"])
 
+    handler = ACTION_HANDLERS.get(action)
+    if handler is None:
+        return _ok(_error(f"unknown action: {action or '(missing)'}"))
     try:
-        if action == "services":
-            return _ok(await _services(db, user))
-        if action == "add":
-            return _ok(await _add(request, user, params))
-        if action == "status":
-            return _ok(await _status(db, user, params))
-        if action == "balance":
-            return _ok(await _balance(db, user))
-        if action == "refill":
-            return _ok(await _refill(request, user, params))
-        if action == "cancel":
-            return _ok(await _cancel(request, user, params))
+        payload = await handler(request, db, user, params, int(key_row["id"]))
+        return _ok(payload)
     except HTTPException as exc:
         return _ok(_error(str(exc.detail)))
     except ValidationError as exc:
@@ -324,4 +371,3 @@ async def api_v2(request: Request) -> JSONResponse:
         message = str(first.get("msg", "invalid request"))
         field = ".".join(str(part) for part in first.get("loc", ()))
         return _ok(_error(f"{field}: {message}".lstrip(": ")))
-    return _ok(_error(f"unknown action: {action or '(missing)'}"))

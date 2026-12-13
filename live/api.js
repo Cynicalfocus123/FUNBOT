@@ -67,6 +67,41 @@ window.api = (function () {
     return data;
   }
 
+  async function sendForm(path, formData, options) {
+    const settings = options || {};
+    const init = {
+      method: "POST",
+      credentials: "same-origin",
+      body: formData
+    };
+    if (settings.headers) init.headers = Object.assign({}, settings.headers);
+
+    let response;
+    try {
+      response = await fetch(path, init);
+    } catch (err) {
+      throw { status: 0, message: "Network error — check your connection and try again." };
+    }
+
+    let data = null;
+    const text = await response.text();
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch (err) {
+        data = text;
+      }
+    }
+
+    if (!response.ok) {
+      if (response.status === 401 && isProtected(path)) {
+        window.location.href = "auth.html?mode=login";
+      }
+      throw { status: response.status, message: messageFrom(data, response.status) };
+    }
+    return data;
+  }
+
   return {
     get: function (path, options) {
       return request("GET", path, undefined, options);
@@ -76,6 +111,13 @@ window.api = (function () {
     },
     patch: function (path, body, options) {
       return request("PATCH", path, body === undefined ? {} : body, options);
+    },
+    put: function (path, body, options) {
+      return request("PUT", path, body === undefined ? {} : body, options);
+    },
+    //: multipart upload: the browser sets the Content-Type (with the boundary).
+    upload: function (path, formData, options) {
+      return sendForm(path, formData, options);
     }
   };
 })();

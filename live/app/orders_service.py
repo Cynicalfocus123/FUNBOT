@@ -42,6 +42,7 @@ async def place_order(
     payload: OrderCreate,
     *,
     idempotency_key: str | None = None,
+    api_key_id: int | None = None,
 ) -> tuple[Order, bool]:
     """Validate, price, charge and enqueue one order.
 
@@ -49,6 +50,9 @@ async def place_order(
     idempotent replay. Raises ``HTTPException``: 404 unknown service, 409
     disabled service / foreign idempotency key, 402 insufficient funds, 422 bad
     target, quantity or drip-feed geometry.
+
+    ``api_key_id`` is only passed by the reseller API so the order remembers
+    which customer key placed it; website orders leave it NULL.
     """
     db: Database = request.app.state.db
     queue: QueueManager = request.app.state.queue
@@ -136,6 +140,7 @@ async def place_order(
                     drip_interval_minutes=(
                         drip.interval_minutes if drip is not None else None
                     ),
+                    api_key_id=api_key_id,
                 )
                 if charge > 0:
                     # Same transaction: a failed charge rolls the insert back.

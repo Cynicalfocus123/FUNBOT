@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin · MSTAR Panel</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: { DEFAULT: "#2563EB", 50: "#EFF6FF", 100: "#DBEAFE", 600: "#1D4ED8", 700: "#1E40AF" },
+            accent: { DEFAULT: "#F59E0B", 50: "#FFFBEB", 100: "#FEF3C7", 600: "#D97706" },
+            surface: "#F7F8FA",
+            ink: "#0F172A"
+          },
+          fontFamily: { sans: ['"Plus Jakarta Sans"', "system-ui", "sans-serif"] },
+          boxShadow: { soft: "0 10px 40px -18px rgba(15,23,42,.22)" }
+        }
+      }
+    };
+  </script>
+</head>
+<body data-page="admin" data-title="Admin" class="bg-white font-sans text-slate-600 antialiased">
+
+  <div class="flex min-h-screen">
+
+    <!-- ============================= sidebar ============================= -->
+    <aside id="sidebar" class="fixed inset-y-0 left-0 z-50 flex w-64 -translate-x-full flex-col border-r border-slate-200 bg-white transition-transform duration-300 lg:static lg:translate-x-0">
+      <div class="flex h-16 shrink-0 items-center gap-2.5 border-b border-slate-100 px-5">
+        <a href="index.html" class="flex items-center gap-2">
+          <span class="grid h-9 w-9 place-items-center rounded-xl bg-brand text-sm font-extrabold text-white">M</span>
+          <span class="text-sm font-extrabold text-ink" data-brand>MSTAR Panel</span>
+        </a>
+        <button type="button" data-action="sidebar-close" class="ml-auto grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 lg:hidden">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="shrink-0 space-y-2 p-4">
+        <a href="dashboard.html" class="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">
+          <i class="fa-solid fa-arrow-left text-xs"></i>Customer dashboard
+        </a>
+        <span class="flex items-center justify-center gap-2 rounded-xl bg-ink py-2.5 text-sm font-semibold text-white">
+          <i class="fa-solid fa-shield-halved text-xs"></i>Admin panel
+        </span>
+      </div>
+
+      <nav class="flex-1 overflow-y-auto px-3 pb-4">
+        <div class="px-3 pt-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">Operations</div>
+        <a href="#overview" data-view="overview" class="relative mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-600 transition hover:bg-slate-50">
+          <span data-bar class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-blue-600 opacity-0"></span>
+          <i class="fa-solid fa-gauge-high w-4 text-center text-[13px]"></i>Overview
+        </a>
+        <a href="#users" data-view="users" class="relative mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-600 transition hover:bg-slate-50">
+          <span data-bar class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-blue-600 opacity-0"></span>
+          <i class="fa-solid fa-users w-4 text-center text-[13px]"></i>Users
+        </a>
+        <a href="#deposits" data-view="deposits" class="relative mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-600 transition hover:bg-slate-50">
+          <span data-bar class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-blue-600 opacity-0"></span>
+          <i class="fa-solid fa-money-bill-wave w-4 text-center text-[13px]"></i>Deposits
+        </a>
+        <a href="#orders" data-view="orders" class="relative mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-600 transition hover:bg-slate-50">
+          <span data-bar class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-blue-600 opacity-0"></span>
+          <i class="fa-solid fa-receipt w-4 text-center text-[13px]"></i>Orders
+        </a>
+
+        <div class="px-3 pt-5 text-[10px] font-bold uppercase tracking-wider text-slate-400">Catalog &amp; support</div>
+        <a href="#services" data-view="services" class="relative mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-600 transition hover:bg-slate-50">
+          <span data-bar class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-blue-600 opacity-0"></span>
+          <i class="fa-solid fa-layer-group w-4 text-center text-[13px]"></i>Services
+        </a>
+        <a href="#tickets" data-view="tickets" class="relative mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-600 transition hover:bg-slate-50">
+          <span data-bar class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-blue-600 opacity-0"></span>
+          <i class="fa-solid fa-headset w-4 text-center text-[13px]"></i>Tickets
+        </a>
+        <a href="#refills" data-view="refills" class="relative mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-600 transition hover:bg-slate-50">
+          <span data-bar class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-blue-600 opacity-0"></span>
+          <i class="fa-solid fa-rotate w-4 text-center text-[13px]"></i>Refills
+        </a>
+
+        <div class="px-3 pt-5 text-[10px] font-bold uppercase tracking-wider text-slate-400">System</div>
+        <a href="#reports" data-view="reports" class="relative mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-600 transition hover:bg-slate-50">
+          <span data-bar class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-blue-600 opacity-0"></span>
+          <i class="fa-solid fa-chart-line w-4 text-center text-[13px]"></i>Reports
+        </a>
+        <a href="#audit" data-view="audit" class="relative mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-600 transition hover:bg-slate-50">
+          <span data-bar class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-blue-600 opacity-0"></span>
+          <i class="fa-solid fa-clipboard-list w-4 text-center text-[13px]"></i>Audit log
+        </a>
+        <a href="#jobs" data-view="jobs" class="relative mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-600 transition hover:bg-slate-50">
+          <span data-bar class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-blue-600 opacity-0"></span>
+          <i class="fa-solid fa-gears w-4 text-center text-[13px]"></i>Jobs
+        </a>
+      </nav>
+    </aside>
+
+    <div id="sidebarOverlay" data-action="sidebar-close" class="fixed inset-0 z-40 hidden bg-slate-900/40 lg:hidden"></div>
+
+    <!-- ============================== content ============================ -->
+    <div class="flex min-w-0 flex-1 flex-col">
+      <header class="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur">
+        <div class="flex h-16 items-center gap-3 px-4 lg:px-8">
+          <button type="button" data-action="sidebar-open" class="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 text-slate-600 lg:hidden" aria-label="Open menu">
+            <i class="fa-solid fa-bars"></i>
+          </button>
+
+          <a href="index.html" class="flex items-center gap-2 rounded-xl border border-slate-200 px-3.5 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">
+            <i class="fa-solid fa-house text-xs"></i><span class="hidden sm:inline">Home</span>
+          </a>
+
+          <span class="rounded-full bg-ink px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-white">Admin</span>
+
+          <div class="ml-auto flex items-center gap-2 sm:gap-2.5">
+            <div class="relative">
+              <button type="button" id="userMenuButton" data-action="user-menu" class="flex items-center gap-2 rounded-xl px-1.5 py-1.5 transition hover:bg-slate-50">
+                <span id="avatarInitial" class="grid h-9 w-9 place-items-center rounded-full bg-ink text-sm font-bold text-white">A</span>
+                <span id="userName" class="hidden max-w-[120px] truncate text-sm font-semibold text-ink sm:block">admin</span>
+                <i class="fa-solid fa-chevron-down hidden text-[10px] text-slate-400 sm:block"></i>
+              </button>
+              <div id="userDropdown" class="absolute right-0 mt-2 hidden w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-soft">
+                <div class="px-3 py-2">
+                  <div class="text-xs font-semibold text-ink">Signed in as admin</div>
+                  <div id="userEmail" class="truncate text-[11px] text-slate-400">email</div>
+                </div>
+                <div class="my-1 h-px bg-slate-100"></div>
+                <a href="dashboard.html" class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-600 transition hover:bg-slate-50">
+                  <i class="fa-solid fa-gauge-high text-xs"></i>Customer dashboard
+                </a>
+                <button type="button" data-action="logout" class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-rose-600 transition hover:bg-rose-50">
+                  <i class="fa-solid fa-arrow-right-from-bracket text-xs"></i>Logout
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="min-h-[calc(100vh-4rem)] flex-1 bg-surface p-4 lg:p-8">
+        <div id="view"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- ============================ confirm modal ========================= -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-[80] items-end justify-center bg-slate-900/50 p-4 backdrop-blur-sm sm:items-center">
+    <div class="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl">
+      <div class="flex items-start gap-3">
+        <div class="min-w-0">
+          <h2 id="confirmTitle" class="text-lg font-extrabold text-ink">Confirm</h2>
+          <p id="confirmMessage" class="mt-1 text-sm text-slate-500"></p>
+        </div>
+        <button type="button" data-confirm-close class="ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div id="confirmFields" class="mt-4 space-y-3"></div>
+      <div id="confirmHint" class="mt-3 hidden rounded-xl border border-blue-100 bg-blue-50/60 px-3 py-2 text-xs font-semibold text-blue-700"></div>
+      <div id="confirmError" class="mt-3 hidden rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600"></div>
+      <div class="mt-5 flex gap-2">
+        <button type="button" data-confirm-close class="flex-1 rounded-xl border border-slate-200 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
+        <button type="button" id="confirmSubmit" class="flex-1 rounded-xl bg-blue-600 py-3 text-sm font-bold text-white hover:bg-blue-700">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================== drawer ============================== -->
+  <div id="drawerOverlay" data-drawer-close class="hidden fixed inset-0 z-[70] bg-slate-900/40 backdrop-blur-sm"></div>
+  <aside id="drawer" class="hidden fixed inset-y-0 right-0 z-[75] flex w-full max-w-xl flex-col border-l border-slate-200 bg-white shadow-2xl">
+    <div class="flex h-16 shrink-0 items-center gap-3 border-b border-slate-100 px-5">
+      <h2 id="drawerTitle" class="min-w-0 flex-1 truncate text-sm font-extrabold text-ink">Details</h2>
+      <button type="button" data-drawer-close class="grid h-9 w-9 place-items-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+    <div id="drawerBody" class="min-h-0 flex-1 overflow-y-auto p-5"></div>
+    <div id="drawerFooter" class="hidden shrink-0 gap-2 border-t border-slate-100 p-4"></div>
+  </aside>
+
+  <script src="data.js"></script>
+  <script src="api.js"></script>
+  <script src="app.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

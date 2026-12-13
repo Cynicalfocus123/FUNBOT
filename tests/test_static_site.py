@@ -42,7 +42,9 @@ class StaticSiteTests(unittest.TestCase):
             "service.html",
             "auth.html",
             "dashboard.html",
+            "admin.html",
             "app.js",
+            "admin.js",
             "data.js",
             "api.js",
         ):

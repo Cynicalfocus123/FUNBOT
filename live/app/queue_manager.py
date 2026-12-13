@@ -170,12 +170,15 @@ class QueueManager:
         cost_cents: int = 0,
         drip_runs: int | None = None,
         drip_interval_minutes: int | None = None,
+        api_key_id: int | None = None,
     ) -> tuple[Order, bool]:
         """Insert an order owned by ``user_id`` inside the caller's transaction.
 
         The wallet debit happens in that same transaction, so a failed insert
         rolls the charge back. Idempotency is handled by the caller so a replay
-        returns the original order without charging again.
+        returns the original order without charging again. ``api_key_id`` is set
+        only when the order came in through a customer API key (the reseller
+        API); website orders keep NULL.
         """
         now = iso()
         public_id = uuid.uuid4().hex
@@ -186,8 +189,8 @@ class QueueManager:
                 target_id, target_kind, quantity, user_id, charge_cents, cost_cents,
                 drip_runs, drip_interval_minutes, status, priority, attempts,
                 max_attempts, next_attempt_at, external_ref, idempotency_key,
-                created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
+                api_key_id, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 public_id,
@@ -209,6 +212,7 @@ class QueueManager:
                 now,
                 external_ref,
                 idempotency_key,
+                api_key_id,
                 now,
                 now,
             ),
