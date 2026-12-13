@@ -57,6 +57,7 @@ Each prompt file is self-contained (hard rules + context + task + "report back" 
 - [x] **16** Admin panel pages — `16-frontend-admin.md`
 - [x] **17** Support, Affiliate and API pages for customers — `17-frontend-support-affiliate-api.md`
 - [x] **20** Add Funds page + Fund History (approved design, manual methods until a gateway is chosen) — `20-add-funds.md` (after bundle 7)
+- [ ] **21** Admin support search: same IDs as the customer, search by user / order / payment / wallet ID — `21-admin-support-search.md`
 
 ## Decisions still open (yours)
 
