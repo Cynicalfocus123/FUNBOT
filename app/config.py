@@ -96,6 +96,16 @@ class Settings(BaseSettings):
     #: Days a commission is held before it becomes withdrawable.
     referral_hold_days: int = Field(default=7, ge=0)
 
+    # Delivery pacing ---------------------------------------------------------
+    #: Minimum seconds between two order submissions to one provider, spread
+    #: across ``worker_concurrency`` workers. Upstream SMM APIs throttle per
+    #: key and ban it when hit with bursts, so the worker waits for this gate
+    #: before sending instead of racing every queued order out at once.
+    provider_pace_seconds: float = Field(default=15.0, ge=0)
+    #: Extra jitter (seconds) added on top of ``provider_pace_seconds`` so a
+    #: backlog spreads organically instead of hammering on an exact interval.
+    provider_pace_jitter_seconds: float = Field(default=5.0, ge=0)
+
     # Scheduler ---------------------------------------------------------------
     #: Run the in-process job scheduler with the API (task 13).
     run_scheduler: bool = True
@@ -105,7 +115,11 @@ class Settings(BaseSettings):
     provider_sync_interval_seconds: int = Field(default=21600, ge=1)
     notification_send_interval_seconds: int = Field(default=30, ge=1)
     referral_release_interval_seconds: int = Field(default=3600, ge=1)
+    #: How often the scheduler scans for due drip-feed runs (seconds). Each
+    #: order's own ``drip_interval_minutes`` sets the gap between its runs.
     drip_feed_interval_seconds: int = Field(default=60, ge=1)
+    #: Gap in minutes used for a drip-feed order that omits ``interval_minutes``.
+    drip_feed_default_minutes: int = Field(default=45, ge=1)
     cleanup_interval_seconds: int = Field(default=86400, ge=1)
     stuck_order_interval_seconds: int = Field(default=900, ge=1)
     #: An ``awaiting`` order older than this is flagged to the admins.

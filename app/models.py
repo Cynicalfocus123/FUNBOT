@@ -392,7 +392,8 @@ class DripFeed(BaseModel):
     """Optional drip-feed schedule for an order."""
 
     runs: int = Field(ge=2, le=100)
-    interval_minutes: int = Field(ge=5, le=1440)
+    #: Omitted means "use ``Settings.drip_feed_default_minutes``".
+    interval_minutes: int | None = Field(default=None, ge=5, le=1440)
 
 
 class OrderCreate(BaseModel):

@@ -18,7 +18,9 @@ import asyncio
 import contextlib
 import logging
 import os
+import random
 import socket
+import time
 import uuid
 from dataclasses import replace
 from typing import AsyncIterator
@@ -32,6 +34,48 @@ from .queue_manager import QueueManager
 from .util import dumps, iso
 
 log = logging.getLogger("panel.worker")
+
+
+class ProviderPacer:
+    """Spaces order submissions out per provider so bursts do not get banned.
+
+    Upstream SMM providers throttle every API key and ban it on spikes, so a
+    backlog of queued orders must not race out at once. Each provider gets an
+    interval of ``provider_pace_seconds`` (+ jitter) between two submissions.
+    Callers reserve their slot *before* sleeping, so four workers that claim
+    four orders at the same instant get four different slots instead of all
+    passing an "is anyone else waiting?" check.
+
+    The wait is timestamp-based rather than lock-based, so it survives a stuck
+    delivery (a wedged HTTP call cannot hold the gate hostage) and naturally
+    spreads across ``worker_concurrency`` workers. The lock only guards the
+    reservation, never the sleep itself.
+    """
+
+    def __init__(self, settings: Settings) -> None:
+        self._pace = settings.provider_pace_seconds
+        self._jitter = settings.provider_pace_jitter_seconds
+        #: ``provider_code`` -> monotonic timestamp of the next reserved slot.
+        self._last: dict[str, float] = {}
+        self._lock = asyncio.Lock()
+
+    async def wait(self, provider_code: str) -> None:
+        """Reserve and wait for this order's submission slot.
+
+        The next due time is computed and stored under a lock, so concurrent
+        callers cannot reserve the same slot. A caller that finds the reserved
+        time in the past (idle queue) goes immediately.
+        """
+        async with self._lock:
+            now = time.monotonic()
+            last = self._last.get(provider_code)
+            slot = now if last is None else max(
+                now, last + self._pace + random.uniform(0.0, self._jitter)
+            )
+            self._last[provider_code] = slot
+        delay = slot - time.monotonic()
+        if delay > 0:
+            await asyncio.sleep(delay)
 
 
 class WorkerPool:
@@ -49,6 +93,7 @@ class WorkerPool:
         self.registry = registry
         self.settings = settings
         self.name = name or f"{socket.gethostname()}-{os.getpid()}"
+        self._pacer = ProviderPacer(settings)
         self._tasks: list[asyncio.Task[None]] = []
         self._stopping = asyncio.Event()
         self._processed = 0
@@ -144,8 +189,14 @@ class WorkerPool:
 
         await self._log("info", worker_id, order.id, "delivery started")
 
+        # Submission pacing happens inside the lease (see below): claiming an
+        # order and waiting out the provider interval must not let the reaper
+        # steal it mid-wait, and ``_lease_keeper`` renews throughout.
         try:
             async with self._lease_keeper(order.id, worker_id):
+                # Reserve and wait for this provider's next submission slot;
+                # the reservation is taken at wait() time, not after delivery.
+                await self._pacer.wait(service.provider_code)
                 result = await asyncio.wait_for(
                     self._deliver(order, service, adapter),
                     timeout=self.settings.delivery_timeout_seconds,

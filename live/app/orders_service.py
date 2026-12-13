@@ -90,6 +90,7 @@ async def place_order(
         )
 
     drip = payload.drip_feed
+    drip_interval_minutes: int | None = None
     if drip is not None:
         if not service.drip_feed_allowed:
             raise HTTPException(
@@ -104,6 +105,11 @@ async def place_order(
                     f"({service.min_quantity * drip.runs} total for {drip.runs} runs)"
                 ),
             )
+        drip_interval_minutes = (
+            drip.interval_minutes
+            if drip.interval_minutes is not None
+            else settings.drip_feed_default_minutes
+        )
 
     rules = await db.list_price_rules()
     pricing = quote(service, payload.quantity, user.role, rules=rules)
@@ -137,9 +143,7 @@ async def place_order(
                     external_ref=payload.external_ref,
                     idempotency_key=key,
                     drip_runs=drip.runs if drip is not None else None,
-                    drip_interval_minutes=(
-                        drip.interval_minutes if drip is not None else None
-                    ),
+                    drip_interval_minutes=drip_interval_minutes,
                     api_key_id=api_key_id,
                 )
                 if charge > 0:

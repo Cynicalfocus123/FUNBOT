@@ -559,6 +559,9 @@ def build_scheduler(
         ),
         ScheduledJob(
             "drip_feed",
+            # The job only materialises/starts drip runs once per scan period;
+            # the gap between individual runs comes from each order's own
+            # ``drip_interval_minutes`` (see ``start_due_drip_runs``).
             settings.drip_feed_interval_seconds,
             lambda: drip_feed_job(db, settings),
         ),
