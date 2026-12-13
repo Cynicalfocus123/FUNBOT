@@ -121,6 +121,39 @@ class StaticSiteTests(unittest.TestCase):
             with self.subTest(removed=removed):
                 self.assertNotIn(removed, html)
 
+    def test_admin_js_has_no_side_drawer_functions(self) -> None:
+        response = self.client.get("/admin.js")
+        self.assertEqual(response.status_code, 200, response.text)
+        script = response.text
+        for removed in (
+            "openDrawer",
+            "closeDrawer",
+            "openUserDrawer",
+            "openOrderDrawer",
+            "openPaymentDrawer",
+            "openServiceDrawer",
+            "openPaymentMethodDrawer",
+            "saveServiceDrawer",
+            "savePaymentMethodDrawer",
+        ):
+            with self.subTest(removed=removed):
+                self.assertNotIn(removed, script)
+
+    def test_admin_html_has_no_drawer_element(self) -> None:
+        response = self.client.get("/admin.html")
+        self.assertEqual(response.status_code, 200, response.text)
+        html = response.text
+        for removed in (
+            'id="drawer"',
+            'id="drawerOverlay"',
+            'id="drawerTitle"',
+            'id="drawerBody"',
+            'id="drawerFooter"',
+            "data-drawer-close",
+        ):
+            with self.subTest(removed=removed):
+                self.assertNotIn(removed, html)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,7 +20,10 @@
       from: "", to: "", min: "", max: "", page: 1
     },
     wallet: { q: "", kind: "", user: "", from: "", to: "", page: 1 },
-    userDrawer: { publicId: "", tab: "orders", page: 1 },
+    userDrawer: { publicId: "", tab: "orders", key: "", page: 1 },
+    form: { kind: "", create: false, baseline: "" },
+    editReturn: "",
+    currentHash: "",
     search: { q: "", results: null, flat: [], timer: null, open: false },
     services: { tab: "services", search: "", selected: new Set() },
     tickets: { status: "", priority: "", category: "", assigned: "", search: "", openId: "" },
@@ -229,6 +232,19 @@
     );
   }
 
+  function detailRow(name, value) {
+    return (
+      '<div class="flex flex-col gap-0.5 border-b border-slate-100 py-2 text-xs sm:flex-row sm:items-start sm:justify-between sm:gap-4">' +
+      '<dt class="shrink-0 text-slate-500">' + escapeHtml(name) + "</dt>" +
+      '<dd class="min-w-0 break-words font-semibold text-ink sm:max-w-[70%] sm:text-right">' +
+      (value == null ? "" : value) + "</dd></div>"
+    );
+  }
+
+  function detailList(rows) {
+    return '<dl class="min-w-0">' + rows.join("") + "</dl>";
+  }
+
   function emptyRow(message) {
     return '<div class="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-xs text-slate-400">' +
       escapeHtml(message) + "</div>";
@@ -423,69 +439,243 @@
     if (resolve) resolve(result || null);
   }
 
-  /* -------------------------------------------------------------- drawer */
-  let drawerFooterHandler = null;
+  /* ------------------------------------------------------- full-page routes */
+  const USER_TABS = ["orders", "payments", "wallet", "tickets"];
+  const SIMPLE_ROUTES = ["overview", "refills", "reports", "audit", "jobs"];
 
-  function openDrawer(titleText, html, footer) {
-    $("drawerTitle").textContent = titleText;
-    $("drawerBody").innerHTML = html;
-    const footerHost = $("drawerFooter");
-    footerHost.innerHTML = footer || "";
-    footerHost.classList.toggle("hidden", !footer);
-    footerHost.classList.toggle("flex", !!footer);
-    $("drawer").classList.remove("hidden");
-    $("drawerOverlay").classList.remove("hidden");
-    drawerFooterHandler = null;
-  }
-
-  function closeDrawer() {
-    $("drawer").classList.add("hidden");
-    $("drawerOverlay").classList.add("hidden");
-    $("drawerFooter").classList.add("hidden");
-    $("drawerFooter").classList.remove("flex");
-    drawerFooterHandler = null;
-  }
-
-  /* -------------------------------------------------------------- routing */
-  const VIEWS = {
+  const ROUTES = {
     overview: viewOverview,
     users: viewUsers,
+    user: viewUser,
     deposits: viewDeposits,
+    paymentMethods: viewPaymentMethods,
+    paymentMethodEdit: viewPaymentMethodEdit,
+    wallet: viewWalletTransactions,
+    payment: viewPayment,
     orders: viewOrders,
+    order: viewOrder,
     services: viewServices,
+    serviceEdit: viewServiceEdit,
     tickets: viewTickets,
+    ticket: viewTicket,
     refills: viewRefills,
     reports: viewReports,
     audit: viewAudit,
-    jobs: viewJobs
+    jobs: viewJobs,
+    notFound: viewNotFound
   };
 
   const TITLES = {
     overview: "Overview",
     users: "Users",
+    user: "User",
     deposits: "Deposits",
+    paymentMethods: "Payment methods",
+    wallet: "Wallet",
+    payment: "Payment",
     orders: "Orders",
+    order: "Order",
     services: "Services",
+    serviceEdit: "Service",
     tickets: "Tickets",
+    ticket: "Ticket",
     refills: "Refills",
     reports: "Reports",
     audit: "Audit log",
-    jobs: "Jobs"
+    jobs: "Jobs",
+    notFound: "Not found"
   };
 
-  function currentRoute() {
-    const hash = location.hash.replace("#", "");
-    return VIEWS[hash] ? hash : "overview";
+  function safeDecode(part) {
+    try {
+      return decodeURIComponent(part);
+    } catch (err) {
+      return part;
+    }
+  }
+
+  function routeSegments() {
+    const raw = String(location.hash || "").replace(/^#/, "").split("?")[0];
+    return raw.split("/").filter((part) => part !== "").map(safeDecode);
+  }
+
+  function notFoundRoute(section, backHash, backLabel) {
+    return {
+      view: "notFound",
+      section: section,
+      known: true,
+      notFound: { backHash: backHash, backLabel: backLabel }
+    };
+  }
+
+  function parseAdminRoute() {
+    const parts = routeSegments();
+    const head = parts[0] || "overview";
+    if (head === "users") {
+      if (parts.length <= 1) return { view: "users", section: "users", known: true };
+      if (parts.length === 2) {
+        return { view: "user", section: "users", id: parts[1], tab: "orders", known: true };
+      }
+      if (parts.length === 3 && USER_TABS.includes(parts[2])) {
+        return { view: "user", section: "users", id: parts[1], tab: parts[2], known: true };
+      }
+      return notFoundRoute("users", "#users", "Users");
+    }
+    if (head === "orders") {
+      if (parts.length <= 1) return { view: "orders", section: "orders", known: true };
+      if (parts.length === 2) {
+        return { view: "order", section: "orders", id: parts[1], known: true };
+      }
+      return notFoundRoute("orders", "#orders", "Orders");
+    }
+    if (head === "deposits") {
+      if (parts.length <= 1) return { view: "deposits", section: "deposits", known: true };
+      if (parts.length === 2 && parts[1] === "methods") {
+        return { view: "paymentMethods", section: "deposits", known: true };
+      }
+      if (parts.length === 2 && parts[1] === "wallet") {
+        return { view: "wallet", section: "deposits", known: true };
+      }
+      if (parts.length === 3 && parts[1] === "methods" && parts[2] === "new") {
+        return { view: "paymentMethodEdit", section: "deposits", code: "", known: true };
+      }
+      if (parts.length === 4 && parts[1] === "methods" && parts[3] === "edit") {
+        return { view: "paymentMethodEdit", section: "deposits", code: parts[2], known: true };
+      }
+      if (parts.length === 2) {
+        return { view: "payment", section: "deposits", id: parts[1], known: true };
+      }
+      return notFoundRoute("deposits", "#deposits", "Deposits");
+    }
+    if (head === "services") {
+      if (parts.length <= 1) return { view: "services", section: "services", known: true };
+      if (parts.length === 2 && parts[1] === "new") {
+        return { view: "serviceEdit", section: "services", code: "", known: true };
+      }
+      if (parts.length === 3 && parts[2] === "edit") {
+        return { view: "serviceEdit", section: "services", code: parts[1], known: true };
+      }
+      return notFoundRoute("services", "#services", "Services");
+    }
+    if (head === "tickets") {
+      if (parts.length <= 1) return { view: "tickets", section: "tickets", known: true };
+      if (parts.length === 2) {
+        return { view: "ticket", section: "tickets", id: parts[1], known: true };
+      }
+      return notFoundRoute("tickets", "#tickets", "Tickets");
+    }
+    if (SIMPLE_ROUTES.includes(head) && parts.length === 1) {
+      return { view: head, section: head, known: true };
+    }
+    return { view: "overview", section: "overview", known: false };
+  }
+
+  function isEditHash(hash) {
+    const parts = String(hash || "").replace(/^#/, "").split("?")[0]
+      .split("/").filter((part) => part !== "");
+    if (parts[0] === "services") {
+      return (parts.length === 2 && parts[1] === "new") ||
+        (parts.length === 3 && parts[2] === "edit");
+    }
+    if (parts[0] === "deposits" && parts[1] === "methods") {
+      return (parts.length === 3 && parts[2] === "new") ||
+        (parts.length === 4 && parts[3] === "edit");
+    }
+    return false;
+  }
+
+  function goToHash(hash) {
+    const target = String(hash || "");
+    if (!target) return;
+    if (String(location.hash || "") === target) {
+      renderAdminView();
+      return;
+    }
+    location.hash = target;
+  }
+
+  function editReturnHash(fallback) {
+    return ADMIN.editReturn || fallback;
+  }
+
+  function formIsDirty() {
+    if (!ADMIN.form.kind) return false;
+    let current;
+    try {
+      current = ADMIN.form.kind === "service"
+        ? collectServiceBody(!!ADMIN.form.create)
+        : collectPaymentMethodBody();
+    } catch (err) {
+      return false;
+    }
+    return JSON.stringify(current) !== ADMIN.form.baseline;
+  }
+
+  async function guardLeaveEdit(href) {
+    const target = String(href || "");
+    if (!target) return;
+    if (!formIsDirty()) {
+      goToHash(target);
+      return;
+    }
+    const ok = await confirmAction({
+      title: "Discard changes?",
+      message: "Your changes on this page have not been saved.",
+      confirmLabel: "Discard changes",
+      tone: "danger"
+    });
+    if (ok) {
+      ADMIN.form = { kind: "", create: false, baseline: "" };
+      goToHash(target);
+    }
+  }
+
+  function notFoundHtml(backHash, backLabel) {
+    return (
+      '<div class="space-y-5">' +
+      '<a href="' + escapeHtml(backHash) + '" class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-blue-600">' +
+      '<i class="fa-solid fa-arrow-left text-[10px]"></i>' + escapeHtml(backLabel) + "</a>" +
+      '<section class="rounded-2xl border border-slate-200/80 bg-white shadow-sm">' +
+      '<div class="px-5 py-14 text-center sm:py-20">' +
+      '<span class="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-slate-100 text-slate-400"><i class="fa-solid fa-circle-question text-xl"></i></span>' +
+      '<h1 class="mt-4 text-lg font-extrabold text-ink">Not found</h1>' +
+      '<p class="mt-1 text-sm text-slate-500">That record does not exist or was removed.</p>' +
+      '<a href="' + escapeHtml(backHash) + '" class="mt-5 inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">' +
+      '<i class="fa-solid fa-arrow-left text-[10px]"></i>Back to ' + escapeHtml(backLabel) + "</a>" +
+      "</div></section></div>"
+    );
+  }
+
+  function renderNotFound(host, backHash, backLabel) {
+    if (host) host.innerHTML = notFoundHtml(backHash, backLabel);
+  }
+
+  function viewNotFound(host, route) {
+    const info = route.notFound || { backHash: "#overview", backLabel: "Overview" };
+    renderNotFound(host, info.backHash, info.backLabel);
   }
 
   async function renderAdminView() {
     closeAdminSearch();
-    const route = currentRoute();
-    ADMIN.route = route;
+    const route = parseAdminRoute();
+    const previousHash = ADMIN.currentHash;
+    const rawHash = String(location.hash || "");
+    const editing = route.view === "serviceEdit" || route.view === "paymentMethodEdit";
+    if (editing) {
+      if (previousHash && previousHash !== rawHash && !isEditHash(previousHash)) {
+        ADMIN.editReturn = previousHash;
+      }
+    } else {
+      ADMIN.editReturn = "";
+    }
+    ADMIN.currentHash = route.known ? rawHash : "#overview";
+    ADMIN.route = route.section;
+    ADMIN.routeView = route.view;
+    ADMIN.form = { kind: "", create: false, baseline: "" };
     const host = $("view");
     if (!host) return;
     document.querySelectorAll("[data-view]").forEach((link) => {
-      const active = link.dataset.view === route;
+      const active = link.dataset.view === route.section;
       link.classList.toggle("bg-blue-50", active);
       link.classList.toggle("text-blue-600", active);
       link.classList.toggle("font-semibold", active);
@@ -493,14 +683,14 @@
       const bar = link.querySelector("[data-bar]");
       if (bar) bar.classList.toggle("opacity-0", !active);
     });
-    document.title = (TITLES[route] || "Admin") + " · " + BRAND;
+    document.title = (TITLES[route.view] || "Admin") + " · " + BRAND;
     host.innerHTML = busy();
     try {
-      await VIEWS[route](host);
+      await ROUTES[route.view](host, route);
     } catch (err) {
-      host.innerHTML = card(TITLES[route] || "Admin", errorBox(err));
+      host.innerHTML = card(TITLES[route.view] || "Admin", errorBox(err));
     }
-    if (location.hash.replace("#", "") !== route) history.replaceState(null, "", "#" + route);
+    if (!route.known) history.replaceState(null, "", "#overview");
   }
 
   /* ------------------------------------------------------------- overview */
@@ -635,17 +825,17 @@
 
     const rows = users.map((user) =>
       tr([
-        td('<button type="button" data-admin-action="user-open" data-id="' + escapeHtml(user.public_id) + '" class="text-left">' +
+        td('<a href="#users/' + encodeURIComponent(user.public_id) + '" class="block text-left">' +
           '<span class="block text-sm font-semibold text-ink">' + escapeHtml(user.username) + "</span>" +
-          '<span class="block text-[11px] text-slate-400">' + escapeHtml(user.email) + "</span></button>"),
+          '<span class="block text-[11px] text-slate-400">' + escapeHtml(user.email) + "</span></a>"),
         td(pill(user.role, user.role)),
         td(pill(user.status, user.status)),
         td('<span class="font-semibold text-ink">' + money(user.balance_cents) + "</span>"),
         td(money(user.total_spent_cents)),
         td(number(user.order_count)),
         td('<span class="text-xs text-slate-500">' + dt(user.created_at) + "</span>"),
-        td('<button type="button" data-admin-action="user-open" data-id="' + escapeHtml(user.public_id) +
-          '" class="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">Open</button>')
+        td('<a href="#users/' + encodeURIComponent(user.public_id) +
+          '" class="inline-block rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">Open</a>')
       ])
     );
 
@@ -685,9 +875,9 @@
     if (tab === "orders") {
       const rows = items.map((order) =>
         tr([
-          td('<button type="button" data-admin-action="order-open" data-id="' + escapeHtml(order.public_id) +
+          td('<a href="#orders/' + encodeURIComponent(order.public_id) +
             '" title="' + escapeHtml(order.public_id) + '" class="font-mono text-[11px] font-bold text-blue-600 hover:underline">' +
-            escapeHtml(order.short_id || orderShortId(order.public_id)) + "</button>" + copyButton(order.public_id, "Order ID")),
+            escapeHtml(order.short_id || orderShortId(order.public_id)) + "</a>" + copyButton(order.public_id, "Order ID")),
           td('<span class="block text-xs font-semibold text-ink">' + escapeHtml(order.service_name || order.service_code) + "</span>" +
             '<span class="block text-[10px] text-slate-400">' + number(order.quantity) + " units · " + escapeHtml(order.service_code) + "</span>"),
           td('<a href="' + escapeHtml(order.target_url) + '" target="_blank" rel="noopener noreferrer" class="block max-w-[220px] break-all text-[11px] text-blue-600 hover:underline">' +
@@ -695,8 +885,8 @@
           td('<span class="font-semibold text-ink">' + money(order.charge_cents) + "</span>" +
             (Number(order.refunded_cents) > 0 ? '<span class="block text-[10px] text-emerald-600">' + money(order.refunded_cents) + " refunded</span>" : "")),
           td(customerOrderPill(order.status)),
-          td('<button type="button" data-admin-action="order-open" data-id="' + escapeHtml(order.public_id) +
-            '" class="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">Open</button>')
+          td('<a href="#orders/' + encodeURIComponent(order.public_id) +
+            '" class="inline-block rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">Open</a>')
         ])
       );
       return table(["ID", "Service", "Link", "Charge", "Status", "Action"], rows, { width: "min-w-[860px]" });
@@ -704,9 +894,9 @@
     if (tab === "payments") {
       const rows = items.map((deposit) =>
         tr([
-          td('<button type="button" data-admin-action="payment-open" data-id="' + deposit.id +
+          td('<a href="#deposits/' + encodeURIComponent(deposit.public_id || "") +
             '" class="font-mono text-[11px] font-bold text-blue-600 hover:underline">' +
-            escapeHtml(deposit.public_id || "—") + "</button>" + copyButton(deposit.public_id || "", "Payment ID")),
+            escapeHtml(deposit.public_id || "—") + "</a>" + copyButton(deposit.public_id || "", "Payment ID")),
           td('<span class="text-[11px] text-slate-500">' + dt(deposit.created_at) + "</span>"),
           td(escapeHtml(deposit.method || "—")),
           td('<span class="font-semibold text-ink">' + money(deposit.amount_cents) + "</span>"),
@@ -734,9 +924,9 @@
     }
     const ticketRows = items.map((ticket) =>
       tr([
-        td('<button type="button" data-admin-action="search-open" data-type="ticket" data-id="' +
-          escapeHtml(ticket.public_id) + '" class="font-mono text-[11px] font-bold text-blue-600 hover:underline">' +
-          escapeHtml("#" + String(ticket.public_id).slice(0, 8)) + "</button>" + copyButton(ticket.public_id, "Ticket ID")),
+        td('<a href="#tickets/' + encodeURIComponent(ticket.public_id) +
+          '" class="font-mono text-[11px] font-bold text-blue-600 hover:underline">' +
+          escapeHtml("#" + String(ticket.public_id).slice(0, 8)) + "</a>" + copyButton(ticket.public_id, "Ticket ID")),
         td(escapeHtml(ticket.subject)),
         td(escapeHtml(label(ticket.category))),
         td(customerTicketPill(ticket.status)),
@@ -747,163 +937,263 @@
     return table(["Ticket", "Subject", "Category", "Status", "Priority", "Updated"], ticketRows, { width: "min-w-[760px]" });
   }
 
-  async function openUserDrawer(publicId, options) {
-    const state = ADMIN.userDrawer;
-    if (state.publicId !== publicId) {
-      state.publicId = publicId;
-      state.tab = "orders";
-      state.page = 1;
+  async function viewUser(host, route) {
+    const publicId = String(route.id || "");
+    const tab = USER_TABS.includes(route.tab) ? route.tab : "orders";
+    const key = publicId + "/" + tab;
+    if (ADMIN.userDrawer.key !== key) {
+      ADMIN.userDrawer.key = key;
+      ADMIN.userDrawer.page = 1;
     }
-    if (options && options.tab) {
-      state.tab = options.tab;
-      state.page = 1;
-    }
-    if (options && options.page != null) {
-      state.page = Math.max(1, Number(options.page) || 1);
-    }
+    ADMIN.userDrawer.publicId = publicId;
+    ADMIN.userDrawer.tab = tab;
     const pageSize = 25;
-    const page = Math.max(1, Number(state.page) || 1);
-    openDrawer("User", busy("Loading…"), "");
+    const page = Math.max(1, Number(ADMIN.userDrawer.page) || 1);
+    let user;
     try {
       const query = new URLSearchParams({
-        tab: state.tab,
+        tab: tab,
         limit: String(pageSize),
         offset: String((page - 1) * pageSize)
       });
-      const user = await api.get("/admin/users/" + encodeURIComponent(publicId) + "?" + query.toString());
-      const counts = user.counts || {};
-      const tabs = [
-        { key: "orders", label: "Orders", count: counts.orders || 0 },
-        { key: "payments", label: "Payments", count: counts.payments || 0 },
-        { key: "wallet", label: "Wallet", count: counts.wallet || 0 },
-        { key: "tickets", label: "Tickets", count: counts.tickets || 0 }
-      ];
-      const tabButtons = tabs.map((item) =>
-        '<button type="button" data-admin-action="user-tab" data-id="' + escapeHtml(user.public_id) +
-        '" data-tab="' + item.key + '" class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition ' +
-        (item.key === user.tab ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200") + '">' +
-        escapeHtml(item.label) + ' <span class="opacity-70">' + number(item.count) + "</span></button>"
-      ).join("");
+      user = await api.get("/admin/users/" + encodeURIComponent(publicId) + "?" + query.toString());
+    } catch (err) {
+      if (err && err.status === 404) {
+        renderNotFound(host, "#users", "Users");
+        return;
+      }
+      throw err;
+    }
+    const counts = user.counts || {};
+    const tabs = [
+      { key: "orders", label: "Orders", count: counts.orders || 0 },
+      { key: "payments", label: "Payments", count: counts.payments || 0 },
+      { key: "wallet", label: "Wallet", count: counts.wallet || 0 },
+      { key: "tickets", label: "Tickets", count: counts.tickets || 0 }
+    ];
+    const tabLinks = tabs.map((item) =>
+      '<a href="#users/' + encodeURIComponent(user.public_id) + "/" + item.key +
+      '" class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition ' +
+      (item.key === user.tab ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200") + '">' +
+      escapeHtml(item.label) + ' <span class="opacity-70">' + number(item.count) + "</span></a>"
+    ).join("");
+    const tabTitle = (tabs.find((item) => item.key === user.tab) || tabs[0]).label;
+    const total = Number(user.total) || 0;
 
-      const body =
-        '<div class="space-y-4">' +
-        '<div class="flex items-start gap-3">' +
-        '<span class="grid h-12 w-12 place-items-center rounded-2xl bg-blue-100 text-lg font-extrabold text-blue-700">' +
-        escapeHtml(avatarInitial(user)) + "</span><div class='min-w-0'>" +
-        '<div class="text-base font-extrabold text-ink">' + escapeHtml(user.username) + "</div>" +
-        '<div class="truncate text-xs text-slate-400">' + escapeHtml(user.email) + " · " + escapeHtml(user.public_id) + "</div>" +
-        '<div class="mt-1 flex flex-wrap gap-1">' + pill(user.role, user.role) + pill(user.status, user.status) + "</div>" +
-        '<div class="mt-2 flex flex-wrap gap-1.5">' +
-        '<button type="button" data-admin-action="copy" data-copy="' + escapeHtml(user.username) +
-        '" data-copy-label="Username" class="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">' +
-        '<i class="fa-regular fa-copy mr-1"></i>Copy username</button>' +
-        '<button type="button" data-admin-action="copy" data-copy="' + escapeHtml(user.email) +
-        '" data-copy-label="Email" class="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">' +
-        '<i class="fa-regular fa-copy mr-1"></i>Copy email</button>' +
-        copyButton(user.public_id, "User ID") +
-        "</div></div></div>" +
-        '<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">' +
-        statCard("Balance", money(user.balance_cents)) +
-        statCard("Spent", money(user.total_spent_cents)) +
-        statCard("Orders", number(user.order_count)) +
-        statCard("Joined", dt(user.created_at).slice(0, 10)) +
-        "</div>" +
-        '<div class="rounded-2xl border border-slate-200 p-3">' +
-        '<div class="text-[10px] font-bold uppercase tracking-wide text-slate-400">Actions</div>' +
-        '<div class="mt-2 flex flex-wrap gap-2">' +
+    host.innerHTML =
+      '<div class="space-y-5">' +
+      '<a href="#users" class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-blue-600">' +
+      '<i class="fa-solid fa-arrow-left text-[10px]"></i>Users</a>' +
+      '<header class="flex flex-wrap items-start gap-3">' +
+      '<span class="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-blue-100 text-xl font-extrabold text-blue-700">' +
+      escapeHtml(avatarInitial(user)) + "</span>" +
+      '<div class="min-w-[180px] flex-1">' +
+      '<h1 class="break-words text-xl font-extrabold tracking-tight text-ink sm:text-2xl">' + escapeHtml(user.username) + "</h1>" +
+      '<p class="mt-1 break-all text-xs text-slate-400">' + escapeHtml(user.email) +
+      ' · <span class="font-mono">' + escapeHtml(user.public_id) + "</span>" + copyButton(user.public_id, "User ID") + "</p>" +
+      '<div class="mt-1.5 flex flex-wrap gap-1">' + pill(user.role, user.role) + pill(user.status, user.status) + "</div></div>" +
+      '<div class="flex w-full flex-wrap gap-1.5 sm:w-auto">' +
+      '<button type="button" data-admin-action="copy" data-copy="' + escapeHtml(user.username) +
+      '" data-copy-label="Username" class="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">' +
+      '<i class="fa-regular fa-copy mr-1"></i>Copy username</button>' +
+      '<button type="button" data-admin-action="copy" data-copy="' + escapeHtml(user.email) +
+      '" data-copy-label="Email" class="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">' +
+      '<i class="fa-regular fa-copy mr-1"></i>Copy email</button>' +
+      "</div></header>" +
+      '<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">' +
+      statCard("Balance", money(user.balance_cents)) +
+      statCard("Spent", money(user.total_spent_cents)) +
+      statCard("Orders", number(user.order_count)) +
+      statCard("Joined", dt(user.created_at).slice(0, 10)) +
+      "</div>" +
+      card("Actions",
+        '<div class="flex flex-wrap gap-2">' +
         (user.status === "banned"
-          ? '<button type="button" data-admin-action="user-unban" data-id="' + escapeHtml(user.public_id) + '" class="rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-600">Unban</button>'
-          : '<button type="button" data-admin-action="user-ban" data-id="' + escapeHtml(user.public_id) + '" data-name="' + escapeHtml(user.username) + '" class="rounded-xl bg-rose-500 px-3 py-2 text-xs font-bold text-white hover:bg-rose-600">Ban</button>') +
-        '<button type="button" data-admin-action="user-role" data-id="' + escapeHtml(user.public_id) + '" data-name="' + escapeHtml(user.username) + '" data-role="' + escapeHtml(user.role) + '" class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Change role</button>' +
-        '<button type="button" data-admin-action="user-balance" data-id="' + escapeHtml(user.public_id) + '" data-name="' + escapeHtml(user.username) + '" data-balance="' + escapeHtml(String(user.balance_cents)) + '" class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Adjust balance</button>' +
-        "</div></div>" +
-        '<div class="flex flex-wrap gap-1.5">' + tabButtons + "</div>" +
-        '<div>' + userDrawerItems(user, user.tab) +
-        paginationHtml("user-page", page, Number(user.total) || 0, pageSize) + "</div>" +
-        "</div>";
-      openDrawer(user.username, body, "");
-    } catch (err) {
-      openDrawer("User", errorBox(err), "");
-    }
+          ? '<button type="button" data-admin-action="user-unban" data-id="' + escapeHtml(user.public_id) +
+            '" class="rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-600">Unban</button>'
+          : '<button type="button" data-admin-action="user-ban" data-id="' + escapeHtml(user.public_id) +
+            '" data-name="' + escapeHtml(user.username) +
+            '" class="rounded-xl bg-rose-500 px-3 py-2 text-xs font-bold text-white hover:bg-rose-600">Ban</button>') +
+        '<button type="button" data-admin-action="user-role" data-id="' + escapeHtml(user.public_id) +
+        '" data-name="' + escapeHtml(user.username) + '" data-role="' + escapeHtml(user.role) +
+        '" class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Change role</button>' +
+        '<button type="button" data-admin-action="user-balance" data-id="' + escapeHtml(user.public_id) +
+        '" data-name="' + escapeHtml(user.username) + '" data-balance="' + escapeHtml(String(user.balance_cents)) +
+        '" class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Adjust balance</button>' +
+        "</div>") +
+      '<div class="flex flex-wrap gap-1.5">' + tabLinks + "</div>" +
+      card(tabTitle,
+        userDrawerItems(user, user.tab) + paginationHtml("user-page", page, total, pageSize),
+        number(total) + " record(s)") +
+      "</div>";
   }
 
-  async function openOrderDrawer(publicId) {
-    openDrawer("Order", busy("Loading…"), "");
-    try {
-      const order = await api.get("/admin/orders/" + encodeURIComponent(publicId));
-      const row = (name, value) =>
-        '<div class="flex justify-between gap-3 border-b border-slate-100 py-2 text-xs">' +
-        '<dt class="text-slate-500">' + escapeHtml(name) + "</dt>" +
-        '<dd class="min-w-0 break-words text-right font-semibold text-ink">' + value + "</dd></div>";
-      const body =
-        '<div class="space-y-4">' +
-        '<div class="flex flex-wrap items-center gap-2">' +
-        '<span class="font-mono text-sm font-extrabold text-ink" title="' + escapeHtml(order.public_id) + '">' +
-        escapeHtml(order.short_id || orderShortId(order.public_id)) + "</span>" +
-        copyButton(order.public_id, "Order ID") + customerOrderPill(order.status) + "</div>" +
-        '<div class="rounded-2xl border border-slate-200 p-3">' +
-        '<div class="flex flex-wrap items-center gap-2">' +
-        '<button type="button" data-admin-action="user-open" data-id="' + escapeHtml(order.user_public_id || "") +
-        '" class="rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-700">Open user</button>' +
-        '<span class="text-xs text-slate-500">' + escapeHtml(order.username || "—") + " · " + escapeHtml(order.email || "") + "</span></div>" +
-        '<dl class="mt-2">' +
-        row("Full order id", '<span class="font-mono text-[11px]">' + escapeHtml(order.public_id) + "</span>") +
-        row("Service", escapeHtml(order.service_name || order.service_code) + ' <span class="text-[10px] text-slate-400">' + escapeHtml(order.service_code) + "</span>") +
-        row("Platform", escapeHtml(order.platform)) +
-        row("Link", '<a href="' + escapeHtml(order.target_url) + '" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:underline">' + escapeHtml(order.target_url) + "</a>") +
-        row("Quantity", number(order.quantity)) +
-        row("Charge", money(order.charge_cents)) +
-        row("Refunded", money(order.refunded_cents)) +
-        row("Delivered", order.delivered_quantity == null ? "—" : number(order.delivered_quantity)) +
-        row("Provider reference", escapeHtml(order.provider_ref || "—")) +
-        row("External reference", escapeHtml(order.external_ref || "—")) +
-        row("Attempts", number(order.attempts) + " / " + number(order.max_attempts)) +
-        row("Created", escapeHtml(dt(order.created_at))) +
-        row("Updated", escapeHtml(dt(order.updated_at))) +
-        row("Completed", escapeHtml(dt(order.completed_at))) +
-        "</dl>" +
-        (order.last_error ? '<p class="mt-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-600">' + escapeHtml(order.last_error) + "</p>" : "") +
-        "</div></div>";
-      openDrawer(order.short_id || orderShortId(order.public_id), body, "");
-    } catch (err) {
-      openDrawer("Order", errorBox(err), "");
-    }
+  function orderTimelineHtml(events) {
+    if (!events.length) return emptyRow("No events recorded for this order yet.");
+    return (
+      '<ol class="space-y-3">' +
+      events.map((event) => {
+        const payload = event.payload ? jsonCell(String(event.payload)) : "";
+        return (
+          '<li class="flex gap-3">' +
+          '<span class="mt-1 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-400">' +
+          '<i class="fa-solid fa-circle text-[5px]"></i></span>' +
+          '<div class="min-w-0 flex-1">' +
+          '<div class="flex flex-wrap items-center gap-2">' +
+          '<span class="text-xs font-bold text-ink">' + escapeHtml(label(event.kind)) + "</span>" +
+          '<span class="ml-auto text-[10px] text-slate-400">' + escapeHtml(dt(event.at)) + "</span></div>" +
+          (event.message ? '<p class="mt-0.5 break-words text-xs text-slate-500">' + escapeHtml(event.message) + "</p>" : "") +
+          (payload ? '<div class="mt-1">' + payload + "</div>" : "") +
+          "</div></li>"
+        );
+      }).join("") +
+      "</ol>"
+    );
   }
 
-  async function openPaymentDrawer(depositId) {
-    openDrawer("Payment", busy("Loading…"), "");
+  async function viewOrder(host, route) {
+    const publicId = String(route.id || "");
+    let order;
+    let events = [];
     try {
-      const deposit = await api.get("/admin/deposits/" + encodeURIComponent(depositId));
-      const row = (name, value) =>
-        '<div class="flex justify-between gap-3 border-b border-slate-100 py-2 text-xs">' +
-        '<dt class="text-slate-500">' + escapeHtml(name) + "</dt>" +
-        '<dd class="min-w-0 break-words text-right font-semibold text-ink">' + value + "</dd></div>";
-      const body =
-        '<div class="space-y-4">' +
-        '<div class="flex flex-wrap items-center gap-2">' +
-        '<span class="font-mono text-sm font-extrabold text-ink">' + escapeHtml(deposit.public_id || "—") + "</span>" +
-        copyButton(deposit.public_id || "", "Payment ID") + customerPaymentPill(deposit.status) + "</div>" +
-        '<div class="rounded-2xl border border-slate-200 p-3">' +
-        '<div class="flex flex-wrap items-center gap-2">' +
-        '<button type="button" data-admin-action="user-open" data-id="' + escapeHtml(deposit.user_public_id || "") +
-        '" class="rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-700">Open user</button>' +
-        '<span class="text-xs text-slate-500">' + escapeHtml(deposit.username || "—") + " · " + escapeHtml(deposit.email || "") + "</span></div>" +
-        '<dl class="mt-2">' +
-        row("Payment id", '<span class="font-mono text-[11px]">' + escapeHtml(deposit.public_id || "—") + "</span>") +
-        row("Date", escapeHtml(dt(deposit.created_at))) +
-        row("Method", escapeHtml(label(deposit.method)) + (deposit.method_code ? ' <span class="text-[10px] text-slate-400">' + escapeHtml(deposit.method_code) + "</span>" : "")) +
-        row("Paid", money(deposit.amount_cents)) +
-        row("Bonus", Number(deposit.bonus_cents) > 0 ? "+" + money(deposit.bonus_cents) : "—") +
-        row("Added to balance", deposit.status === "approved" ? money(deposit.added_cents || 0) : "—") +
-        row("Transfer reference", escapeHtml(deposit.reference || "—")) +
-        row("Admin note", escapeHtml(deposit.note || "—")) +
-        row("Decided by", escapeHtml(deposit.decided_by || "—")) +
-        row("Decided at", escapeHtml(dt(deposit.decided_at))) +
-        "</dl></div></div>";
-      openDrawer(deposit.public_id || "Payment", body, "");
+      const results = await Promise.all([
+        api.get("/admin/orders/" + encodeURIComponent(publicId)),
+        api.get("/orders/" + encodeURIComponent(publicId) + "/events").catch(() => [])
+      ]);
+      order = results[0];
+      events = Array.isArray(results[1]) ? results[1] : [];
     } catch (err) {
-      openDrawer("Payment", errorBox(err), "");
+      if (err && err.status === 404) {
+        renderNotFound(host, "#orders", "Orders");
+        return;
+      }
+      throw err;
     }
+    const actions = [];
+    if (["pending", "awaiting"].includes(order.status)) {
+      actions.push('<button type="button" data-admin-action="order-cancel" data-id="' + escapeHtml(order.public_id) +
+        '" class="rounded-xl bg-rose-500 px-3 py-2 text-xs font-bold text-white hover:bg-rose-600">Cancel</button>');
+    }
+    if (["pending", "in_progress", "awaiting"].includes(order.status)) {
+      actions.push('<button type="button" data-admin-action="order-complete" data-id="' + escapeHtml(order.public_id) +
+        '" class="rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-600">Complete</button>');
+      actions.push('<button type="button" data-admin-action="order-partial" data-id="' + escapeHtml(order.public_id) +
+        '" data-qty="' + order.quantity +
+        '" class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Partial</button>');
+    }
+    if (["failed", "dead_letter"].includes(order.status)) {
+      actions.push('<button type="button" data-admin-action="order-resend" data-id="' + escapeHtml(order.public_id) +
+        '" class="rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white hover:bg-blue-700">Resend</button>');
+    }
+    const customer = order.user_public_id
+      ? '<a href="#users/' + encodeURIComponent(order.user_public_id) + '" class="font-semibold text-blue-600 hover:underline">' +
+        escapeHtml(order.username || order.user_public_id) + "</a>" +
+        (order.email ? ' <span class="text-[10px] font-normal text-slate-400">' + escapeHtml(order.email) + "</span>" : "")
+      : escapeHtml(order.username || "—");
+
+    host.innerHTML =
+      '<div class="space-y-5">' +
+      '<a href="#orders" class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-blue-600">' +
+      '<i class="fa-solid fa-arrow-left text-[10px]"></i>Orders</a>' +
+      '<header class="flex flex-wrap items-start gap-3">' +
+      '<div class="min-w-0"><h1 class="break-words font-mono text-xl font-extrabold tracking-tight text-ink sm:text-2xl" title="' +
+      escapeHtml(order.public_id) + '">' + escapeHtml(order.short_id || orderShortId(order.public_id)) + "</h1>" +
+      '<p class="mt-1 break-all text-xs text-slate-400">Full id <span class="font-mono">' + escapeHtml(order.public_id) + "</span>" +
+      copyButton(order.public_id, "Order ID") + "</p></div>" +
+      '<div class="ml-auto flex flex-wrap gap-1">' + customerOrderPill(order.status) + "</div></header>" +
+      card("Order details",
+        detailList([
+          detailRow("Customer", customer),
+          detailRow("Service", escapeHtml(order.service_name || order.service_code) +
+            ' <span class="text-[10px] font-normal text-slate-400">' + escapeHtml(order.service_code) + "</span>"),
+          detailRow("Platform", escapeHtml(order.platform)),
+          detailRow("Link", '<a href="' + escapeHtml(order.target_url) +
+            '" target="_blank" rel="noopener noreferrer" class="break-all text-blue-600 hover:underline">' +
+            escapeHtml(order.target_url) + "</a>"),
+          detailRow("Quantity", number(order.quantity)),
+          detailRow("Delivered", order.delivered_quantity == null ? "—" : number(order.delivered_quantity)),
+          detailRow("Charge", money(order.charge_cents)),
+          detailRow("Refunded", money(order.refunded_cents)),
+          detailRow("Status", customerOrderPill(order.status)),
+          detailRow("Provider reference", escapeHtml(order.provider_ref || "—")),
+          detailRow("External reference", escapeHtml(order.external_ref || "—")),
+          detailRow("Attempts", number(order.attempts) + " / " + number(order.max_attempts)),
+          detailRow("Created", escapeHtml(dt(order.created_at))),
+          detailRow("Updated", escapeHtml(dt(order.updated_at))),
+          detailRow("Completed", escapeHtml(dt(order.completed_at)))
+        ]) +
+        (order.last_error
+          ? '<p class="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-600">' +
+            escapeHtml(order.last_error) + "</p>"
+          : ""),
+        "Customer, service, money and dates") +
+      (actions.length
+        ? card("Actions", '<div class="flex flex-wrap gap-2">' + actions.join("") + "</div>")
+        : "") +
+      card("Timeline", orderTimelineHtml(events), events.length + " event(s)") +
+      "</div>";
+  }
+
+  async function viewPayment(host, route) {
+    const requested = String(route.id || "");
+    const wanted = "f-" + requested.replace(/^f-/i, "").toLowerCase();
+    let deposit = null;
+    if (requested) {
+      const data = await api.get("/admin/deposits?q=" + encodeURIComponent(requested) + "&limit=50");
+      const deposits = Array.isArray(data.deposits) ? data.deposits : [];
+      deposit = deposits.find((item) => String(item.public_id || "").toLowerCase() === wanted) || null;
+    }
+    if (!deposit) {
+      renderNotFound(host, "#deposits", "Deposits");
+      return;
+    }
+    const customer = deposit.user_public_id
+      ? '<a href="#users/' + encodeURIComponent(deposit.user_public_id) + '" class="font-semibold text-blue-600 hover:underline">' +
+        escapeHtml(deposit.username || deposit.user_public_id) + "</a>" +
+        (deposit.email ? ' <span class="text-[10px] font-normal text-slate-400">' + escapeHtml(deposit.email) + "</span>" : "")
+      : escapeHtml(deposit.username || "—");
+    const actions = deposit.status === "pending"
+      ? '<div class="flex flex-wrap gap-2">' +
+        '<button type="button" data-admin-action="deposit-approve" data-id="' + deposit.id +
+        '" data-user="' + escapeHtml(deposit.username || "") + '" data-amount="' + deposit.amount_cents +
+        '" class="rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-600">Approve</button>' +
+        '<button type="button" data-admin-action="deposit-reject" data-id="' + deposit.id +
+        '" data-user="' + escapeHtml(deposit.username || "") + '" data-amount="' + deposit.amount_cents +
+        '" class="rounded-xl bg-rose-500 px-3 py-2 text-xs font-bold text-white hover:bg-rose-600">Reject</button>' +
+        "</div>"
+      : "";
+
+    host.innerHTML =
+      '<div class="space-y-5">' +
+      '<a href="#deposits" class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-blue-600">' +
+      '<i class="fa-solid fa-arrow-left text-[10px]"></i>Deposits</a>' +
+      '<header class="flex flex-wrap items-start gap-3">' +
+      '<div class="min-w-0"><h1 class="break-words font-mono text-xl font-extrabold tracking-tight text-ink sm:text-2xl">' +
+      escapeHtml(deposit.public_id || "—") + "</h1>" +
+      '<p class="mt-1 text-xs text-slate-400">Payment id ' + copyButton(deposit.public_id || "", "Payment ID") + "</p></div>" +
+      '<div class="ml-auto flex flex-wrap gap-1">' + customerPaymentPill(deposit.status) + "</div></header>" +
+      card("Payment details",
+        detailList([
+          detailRow("Customer", customer),
+          detailRow("Payment id", '<span class="font-mono">' + escapeHtml(deposit.public_id || "—") + "</span>" +
+            copyButton(deposit.public_id || "", "Payment ID")),
+          detailRow("Date", escapeHtml(dt(deposit.created_at))),
+          detailRow("Method", escapeHtml(label(deposit.method)) +
+            (deposit.method_code
+              ? ' <span class="text-[10px] font-normal text-slate-400">' + escapeHtml(deposit.method_code) + "</span>"
+              : "")),
+          detailRow("Amount", money(deposit.amount_cents)),
+          detailRow("Bonus", Number(deposit.bonus_cents) > 0 ? "+" + money(deposit.bonus_cents) : "—"),
+          detailRow("Added to balance", deposit.status === "approved" ? money(deposit.added_cents || 0) : "—"),
+          detailRow("Transfer reference", escapeHtml(deposit.reference || "—")),
+          detailRow("Status", customerPaymentPill(deposit.status)),
+          detailRow("Admin note", escapeHtml(deposit.note || "—")),
+          detailRow("Decided by", escapeHtml(deposit.decided_by || "—")),
+          detailRow("Decided at", escapeHtml(dt(deposit.decided_at)))
+        ]),
+        deposit.public_id || "") +
+      (actions ? card("Actions", actions) : "") +
+      "</div>";
   }
 
   async function runUserAction(action, target) {
@@ -978,21 +1268,21 @@
     } catch (err) {
       toast(errorText(err), "error");
     }
-    openUserDrawer(publicId);
+    renderAdminView();
   }
 
   /* ------------------------------------------------------------- deposits */
   function depositTabs(tab) {
     const tabs = [
-      { key: "deposits", label: "Deposits" },
-      { key: "payment-methods", label: "Payment methods" },
-      { key: "wallet", label: "Wallet" }
+      { key: "deposits", label: "Deposits", href: "#deposits" },
+      { key: "payment-methods", label: "Payment methods", href: "#deposits/methods" },
+      { key: "wallet", label: "Wallet", href: "#deposits/wallet" }
     ];
     return '<div class="inline-flex flex-wrap gap-1 rounded-full bg-slate-100 p-1.5">' +
       tabs.map((item) =>
-        '<button type="button" data-admin-action="deposits-tab" data-tab="' + item.key + '" class="rounded-full px-3.5 py-1.5 text-xs font-bold transition ' +
+        '<a href="' + item.href + '" class="rounded-full px-3.5 py-1.5 text-xs font-bold transition ' +
         (item.key === tab ? "bg-white text-blue-600 shadow-sm" : "text-slate-500 hover:text-slate-700") + '">' +
-        escapeHtml(item.label) + "</button>"
+        escapeHtml(item.label) + "</a>"
       ).join("") + "</div>";
   }
 
@@ -1006,15 +1296,6 @@
   }
 
   async function viewDeposits(host) {
-    const tab = ADMIN.deposits.tab === "payment-methods" ? "payment-methods" : "deposits";
-    if (tab === "payment-methods") {
-      await viewPaymentMethods(host);
-      return;
-    }
-    if (ADMIN.deposits.tab === "wallet") {
-      await viewWalletTransactions(host);
-      return;
-    }
     const state = ADMIN.deposits;
     const page = Math.max(1, Number(state.page) || 1);
     const pageSize = 50;
@@ -1039,10 +1320,14 @@
 
     const rows = deposits.map((deposit) =>
       tr([
-        td('<span class="font-mono text-xs font-bold text-slate-600">' + escapeHtml(deposit.public_id || "—") + "</span>" +
+        td('<a href="#deposits/' + encodeURIComponent(deposit.public_id || "") +
+          '" class="font-mono text-xs font-bold text-blue-600 hover:underline">' + escapeHtml(deposit.public_id || "—") + "</a>" +
           copyButton(deposit.public_id || "", "Payment ID")),
         td('<span class="text-[11px] text-slate-500">' + dt(deposit.created_at) + "</span>"),
-        td('<span class="block text-xs font-semibold text-ink">' + escapeHtml(deposit.username || "—") + "</span>" +
+        td((deposit.user_public_id
+          ? '<a href="#users/' + encodeURIComponent(deposit.user_public_id) + '" class="block text-xs font-semibold text-ink hover:text-blue-600">' +
+            escapeHtml(deposit.username || "—") + "</a>"
+          : '<span class="block text-xs font-semibold text-ink">' + escapeHtml(deposit.username || "—") + "</span>") +
           '<span class="block text-[10px] text-slate-400">' + escapeHtml(deposit.email || "") + "</span>"),
         td('<span class="font-extrabold text-ink">' + money(deposit.amount_cents) + "</span>"),
           td(escapeHtml(deposit.method || "—")),
@@ -1062,8 +1347,8 @@
             '<button type="button" data-admin-action="deposit-reject" data-id="' + deposit.id + '" data-user="' + escapeHtml(deposit.username || "") +
             '" data-amount="' + deposit.amount_cents + '" class="rounded-lg bg-rose-500 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-rose-600">Reject</button>' +
             "</div>"
-          : '<button type="button" data-admin-action="payment-open" data-id="' + deposit.id +
-            '" class="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">Open</button>')
+          : '<a href="#deposits/' + encodeURIComponent(deposit.public_id || "") +
+            '" class="inline-block rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">Open</a>')
       ])
     );
 
@@ -1075,7 +1360,7 @@
 
     host.innerHTML =
       '<div class="space-y-5">' +
-      depositsHeader(tab) +
+      depositsHeader("deposits") +
       card("Deposit requests",
         countBadges +
         '<div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">' +
@@ -1124,8 +1409,8 @@
           '" data-enabled="' + (method.enabled ? "1" : "0") + '" class="relative h-5 w-9 rounded-full transition ' +
           (method.enabled ? "bg-emerald-500" : "bg-slate-300") + '"><span class="absolute top-0.5 h-4 w-4 rounded-full bg-white transition ' +
           (method.enabled ? "left-4" : "left-0.5") + '"></span></button>'),
-        td('<button type="button" data-admin-action="payment-method-edit" data-code="' + escapeHtml(method.code) +
-          '" class="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">Edit</button>')
+        td('<a href="#deposits/methods/' + encodeURIComponent(method.code) +
+          '/edit" class="inline-block rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">Edit</a>')
       ])
     );
 
@@ -1136,7 +1421,7 @@
         '<div class="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">' +
         '<i class="fa-solid fa-triangle-exclamation text-amber-500"></i>' +
         '<p class="min-w-0 flex-1 text-[11px] leading-relaxed text-amber-700">Gateway methods are saved for later, but they stay off until a payment gateway is connected. Only manual methods (for example a bank transfer) can be chosen by customers today.</p>' +
-        '<button type="button" data-admin-action="payment-method-new" class="shrink-0 rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white hover:bg-blue-700">New payment method</button>' +
+        '<a href="#deposits/methods/new" class="shrink-0 rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white hover:bg-blue-700">New payment method</a>' +
         "</div>" +
         '<div class="mt-4">' + (methods.length
           ? table(["Method", "Kind", "Minimum", "Bonus", "State", "Sort", "On", ""], rows, { width: "min-w-[880px]" })
@@ -1167,16 +1452,19 @@
         td('<span class="font-mono text-[11px] font-bold text-slate-600">' + escapeHtml(tx.t_id || walletTid(tx.id)) + "</span>" +
           copyButton(tx.t_id || walletTid(tx.id), "Transaction ID")),
         td('<span class="text-[11px] text-slate-500">' + dt(tx.created_at) + "</span>"),
-        td('<span class="block text-xs font-semibold text-ink">' + escapeHtml(tx.username || "—") + "</span>" +
+        td((tx.user_public_id
+          ? '<a href="#users/' + encodeURIComponent(tx.user_public_id) + '" class="block text-xs font-semibold text-ink hover:text-blue-600">' +
+            escapeHtml(tx.username || "—") + "</a>"
+          : '<span class="block text-xs font-semibold text-ink">' + escapeHtml(tx.username || "—") + "</span>") +
           '<span class="block text-[10px] text-slate-400">' + escapeHtml(tx.email || "") + "</span>"),
         td(escapeHtml(walletKindLabel(tx.kind))),
         td('<span class="font-semibold ' + (Number(tx.amount_cents) < 0 ? "text-rose-600" : "text-emerald-600") + '">' +
           (Number(tx.amount_cents) > 0 ? "+" : "") + money(tx.amount_cents) + "</span>"),
         td(money(tx.balance_after_cents)),
         td(tx.order_public_id
-          ? '<button type="button" data-admin-action="order-open" data-id="' + escapeHtml(tx.order_public_id) +
+          ? '<a href="#orders/' + encodeURIComponent(tx.order_public_id) +
             '" class="font-mono text-[11px] font-semibold text-blue-600 hover:underline" title="' + escapeHtml(tx.order_public_id) + '">' +
-            escapeHtml(orderShortId(tx.order_public_id)) + "</button>"
+            escapeHtml(orderShortId(tx.order_public_id)) + "</a>"
           : '<span class="text-slate-300">—</span>'),
         td('<span class="text-[11px] text-slate-500">' + escapeHtml(tx.note || "—") + "</span>"),
         td('<span class="text-[11px] text-slate-500">' + escapeHtml(tx.created_by || "system") + "</span>")
@@ -1213,7 +1501,7 @@
   function paymentMethodDrawerField(item) {
     if (item.type === "textarea") {
       return field(item.label,
-        '<textarea id="' + item.id + '" rows="5" class="' + FIELD_CLASS + '" placeholder="' +
+        '<textarea id="' + item.id + '" rows="8" class="' + FIELD_CLASS + '" placeholder="' +
         escapeHtml(item.placeholder || "") + '">' + escapeHtml(item.value == null ? "" : item.value) + "</textarea>",
         item.hint);
     }
@@ -1236,47 +1524,7 @@
     });
   }
 
-  async function openPaymentMethodDrawer(code) {
-    openDrawer(code ? "Edit payment method" : "New payment method", busy("Loading…"), "");
-    try {
-      let method = null;
-      if (code) {
-        const methods = await api.get("/admin/payment-methods");
-        method = methods.find((item) => item.code === code);
-        if (!method) throw { status: 404, message: "payment method not found" };
-      }
-      const value = (field) => (method && method[field] != null ? method[field] : "");
-      const fields = [
-        { id: "pm_code", label: "Code", value: method ? method.code : "", placeholder: "bank_transfer", hint: "Lowercase letters, digits and _." },
-        { id: "pm_name", label: "Name", value: method ? method.name : "", placeholder: "Bank transfer" },
-        { id: "pm_description", label: "Description", value: method ? method.description : "", placeholder: "Checked by our team before it is added" },
-        { id: "pm_icon", label: "Font Awesome icon", value: method ? method.icon : "", placeholder: "fa-solid fa-building-columns", hint: "A Font Awesome class, for example fa-solid fa-building-columns." },
-        { id: "pm_kind", type: "select", label: "Kind", value: method ? method.kind : "manual", options: [
-          { value: "manual", label: "Manual" },
-          { value: "gateway", label: "Gateway (stays off until connected)" }
-        ] },
-        { id: "pm_min_cents", label: "Minimum (cents)", type: "number", min: 1, value: method ? method.min_cents : 2500 },
-        { id: "pm_bonus_bps", label: "Bonus (basis points)", type: "number", min: 0, max: 2000, value: method ? method.bonus_bps : 0, hint: "500 = 5% added after approval. Maximum 2000." },
-        { id: "pm_instructions", type: "textarea", label: "Instructions", value: method ? method.instructions : "", placeholder: "Bank name, account number, account holder…", hint: "Shown to the customer after Continue. Line breaks are kept." },
-        { id: "pm_sort_order", label: "Sort order", type: "number", value: method ? method.sort_order : 0 },
-        { id: "pm_enabled", type: "checkbox", label: "Enabled", checked: !!(method && method.enabled) }
-      ];
-      openDrawer(
-        code ? "Edit " + (method.name || method.code) : "New payment method",
-        '<div class="space-y-3">' +
-        '<div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-700">Gateway methods stay off until a payment gateway is connected, so enabling one is refused.</div>' +
-        fields.map((item) => paymentMethodDrawerField(item)).join("") +
-        "</div>",
-        '<button type="button" data-drawer-close class="flex-1 rounded-xl border border-slate-200 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>' +
-        '<button type="button" data-admin-action="payment-method-save" data-code="' + escapeHtml(code || "") +
-        '" data-create="' + (code ? "0" : "1") + '" class="flex-1 rounded-xl bg-blue-600 py-2.5 text-sm font-bold text-white hover:bg-blue-700">Save payment method</button>'
-      );
-    } catch (err) {
-      openDrawer("Payment method", errorBox(err), "");
-    }
-  }
-
-  async function savePaymentMethodDrawer(code, isNew) {
+  function collectPaymentMethodBody() {
     const numeric = (id, fallback) => {
       const node = $(id);
       if (!node) return fallback;
@@ -1285,7 +1533,7 @@
       const value = Number(text);
       return Number.isFinite(value) ? value : fallback;
     };
-    const body = {
+    return {
       code: String(($("pm_code") || {}).value || "").trim(),
       name: String(($("pm_name") || {}).value || "").trim(),
       description: String(($("pm_description") || {}).value || "").trim() || null,
@@ -1297,17 +1545,96 @@
       enabled: !!($("pm_enabled") && $("pm_enabled").checked),
       sort_order: numeric("pm_sort_order", 0)
     };
+  }
+
+  async function viewPaymentMethodEdit(host, route) {
+    const code = String(route.code || "");
+    const isNew = !code;
+    let method = null;
+    if (!isNew) {
+      const methods = await api.get("/admin/payment-methods");
+      method = methods.find((item) => item.code === code) || null;
+      if (!method) {
+        renderNotFound(host, "#deposits/methods", "Payment methods");
+        return;
+      }
+    }
+    const fields = [
+      { id: "pm_code", label: "Code", value: method ? method.code : "", placeholder: "bank_transfer", hint: "Lowercase letters, digits and _." },
+      { id: "pm_name", label: "Name", value: method ? method.name : "", placeholder: "Bank transfer" },
+      { id: "pm_description", label: "Description", value: method ? method.description : "", placeholder: "Checked by our team before it is added" },
+      { id: "pm_icon", label: "Font Awesome icon", value: method ? method.icon : "", placeholder: "fa-solid fa-building-columns", hint: "A Font Awesome class, for example fa-solid fa-building-columns." },
+      { id: "pm_kind", type: "select", label: "Kind", value: method ? method.kind : "manual", options: [
+        { value: "manual", label: "Manual" },
+        { value: "gateway", label: "Gateway (stays off until connected)" }
+      ] },
+      { id: "pm_min_cents", label: "Minimum (cents)", type: "number", min: 1, value: method ? method.min_cents : 2500 },
+      { id: "pm_bonus_bps", label: "Bonus (basis points)", type: "number", min: 0, max: 2000, value: method ? method.bonus_bps : 0, hint: "500 = 5% added after approval. Maximum 2000." },
+      { id: "pm_instructions", type: "textarea", label: "Instructions", value: method ? method.instructions : "", placeholder: "Bank name, account number, account holder…", hint: "Shown to the customer after Continue. Line breaks are kept." },
+      { id: "pm_sort_order", label: "Sort order", type: "number", value: method ? method.sort_order : 0 },
+      { id: "pm_enabled", type: "checkbox", label: "Enabled", checked: !!(method && method.enabled) }
+    ];
+    const fieldsHtml = fields.map((item) =>
+      item.id === "pm_instructions"
+        ? '<div class="sm:col-span-2">' + paymentMethodDrawerField(item) + "</div>"
+        : paymentMethodDrawerField(item)
+    ).join("");
+
+    host.innerHTML =
+      '<div class="space-y-5">' +
+      '<div class="flex flex-wrap items-center gap-3">' +
+      '<a href="#deposits/methods" data-admin-action="leave-edit" class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-blue-600">' +
+      '<i class="fa-solid fa-arrow-left text-[10px]"></i>Payment methods</a>' +
+      '<h1 class="break-words text-xl font-extrabold tracking-tight text-ink sm:text-2xl">' +
+      (isNew ? "New payment method" : "Edit " + escapeHtml(method.name || method.code)) + "</h1>" +
+      "</div>" +
+      '<div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] leading-relaxed text-amber-700">' +
+      "Gateway methods stay off until a payment gateway is connected, so enabling one is refused.</div>" +
+      '<div id="paymentMethodFormError" class="hidden"></div>' +
+      card("Method", '<div class="grid gap-3 sm:grid-cols-2">' + fieldsHtml + "</div>") +
+      '<div class="flex flex-wrap gap-2">' +
+      '<button type="button" data-admin-action="payment-method-save" data-code="' + escapeHtml(code) +
+      '" data-create="' + (isNew ? "1" : "0") +
+      '" class="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">Save payment method</button>' +
+      '<a href="#deposits/methods" data-admin-action="leave-edit" class="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50">Cancel</a>' +
+      "</div></div>";
+    ADMIN.form = {
+      kind: "payment-method",
+      create: isNew,
+      baseline: JSON.stringify(collectPaymentMethodBody())
+    };
+  }
+
+  async function savePaymentMethodForm(code, isNew, button) {
+    const errorHost = $("paymentMethodFormError");
+    if (errorHost) {
+      errorHost.innerHTML = "";
+      errorHost.classList.add("hidden");
+    }
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Saving…";
+    }
     try {
+      const body = collectPaymentMethodBody();
       if (isNew) {
         await api.post("/admin/payment-methods", body);
       } else {
         await api.patch("/admin/payment-methods/" + encodeURIComponent(code), body);
       }
-      closeDrawer();
+      ADMIN.form = { kind: "", create: false, baseline: "" };
       toast("Payment method saved.", "success");
-      renderAdminView();
+      goToHash(editReturnHash("#deposits/methods"));
     } catch (err) {
-      toast(errorText(err), "error");
+      if (button) {
+        button.disabled = false;
+        button.textContent = "Save payment method";
+      }
+      if (errorHost) {
+        errorHost.innerHTML = errorBox(err);
+        errorHost.classList.remove("hidden");
+        errorHost.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
     }
   }
 
@@ -1342,11 +1669,14 @@
         actions.push('<button type="button" data-admin-action="order-resend" data-id="' + escapeHtml(order.public_id) + '" class="rounded-lg bg-blue-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-blue-700">Resend</button>');
       }
       return tr([
-        td('<button type="button" data-admin-action="order-open" data-id="' + escapeHtml(order.public_id) +
+        td('<a href="#orders/' + encodeURIComponent(order.public_id) +
           '" class="font-mono text-[11px] font-semibold text-blue-600 hover:underline" title="' + escapeHtml(order.public_id) + '">' +
-          escapeHtml(order.short_id || orderShortId(order.public_id)) + "</button>" + copyButton(order.public_id, "Order ID") +
+          escapeHtml(order.short_id || orderShortId(order.public_id)) + "</a>" + copyButton(order.public_id, "Order ID") +
           '<span class="block text-[10px] text-slate-400">' + escapeHtml(order.platform) + "</span>"),
-        td('<span class="text-xs font-semibold text-ink">' + escapeHtml(order.username || "—") + "</span>"),
+        td((order.user_public_id
+          ? '<a href="#users/' + encodeURIComponent(order.user_public_id) + '" class="text-xs font-semibold text-ink hover:text-blue-600">' +
+            escapeHtml(order.username || "—") + "</a>"
+          : '<span class="text-xs font-semibold text-ink">' + escapeHtml(order.username || "—") + "</span>")),
         td('<span class="text-xs">' + escapeHtml(order.service_name || order.service_code) + "</span>" +
           '<span class="block text-[10px] text-slate-400">' + number(order.quantity) + " units</span>"),
         td('<span class="font-semibold">' + money(order.charge_cents) + "</span>" +
@@ -1471,7 +1801,10 @@
       lookup("providers"),
       lookup("categories")
     ]);
-    if (!services.length) return emptyRow("No services in the catalog yet.");
+    if (!services.length) {
+      return emptyRow("No services in the catalog yet.") +
+        '<div class="mt-3"><a href="#services/new" class="inline-block rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white hover:bg-blue-700">New service</a></div>';
+    }
     const rows = services.map((service) => {
       const selected = ADMIN.services.selected.has(service.code);
       return tr([
@@ -1491,8 +1824,8 @@
           (service.enabled ? "1" : "0") + '" class="relative h-5 w-9 rounded-full transition ' +
           (service.enabled ? "bg-emerald-500" : "bg-slate-300") + '"><span class="absolute top-0.5 h-4 w-4 rounded-full bg-white transition ' +
           (service.enabled ? "left-4" : "left-0.5") + '"></span></button>'),
-        td('<button type="button" data-admin-action="service-edit" data-code="' + escapeHtml(service.code) +
-          '" class="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">Edit</button>')
+        td('<a href="#services/' + encodeURIComponent(service.code) +
+          '/edit" class="inline-block rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50">Edit</a>')
       ]);
     });
     const allSelected = services.every((service) => ADMIN.services.selected.has(service.code));
@@ -1502,6 +1835,7 @@
       '<button type="button" data-admin-action="services-bulk" data-mode="disable" class="rounded-xl bg-slate-600 px-3 py-2 text-xs font-bold text-white hover:bg-slate-700">Disable selected</button>' +
       '<button type="button" data-admin-action="services-bulk" data-mode="set_markup" class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Set markup</button>' +
       '<span class="ml-auto text-[11px] text-slate-400">' + ADMIN.services.selected.size + " selected · " + services.length + " services</span>" +
+      '<a href="#services/new" class="rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white hover:bg-blue-700">New service</a>' +
       "</div>" +
       '<div class="mt-4">' +
       table([
@@ -1643,66 +1977,40 @@
     });
   }
 
-  async function openServiceDrawer(code) {
-    openDrawer("Service", busy("Loading…"), "");
-    try {
-      const [services, providers, categories] = await Promise.all([
-        lookup("services"),
-        lookup("providers"),
-        lookup("categories")
-      ]);
-      const service = services.find((item) => item.code === code);
-      if (!service) throw { status: 404, message: "service not found" };
-      const providerOptions = providers.map((provider) => ({ value: provider.code, label: provider.name + " (" + provider.code + ")" }));
-      const categoryOptions = [{ value: "", label: "No category" }].concat(
-        categories.map((category) => ({ value: String(category.id), label: category.platform + " / " + category.name }))
-      );
-      const fields = [
-        { field: "name", label: "Name" },
-        { field: "description", label: "Description" },
-        { field: "platform", label: "Platform", type: "select", options: PLATFORMS.map((p) => ({ value: p.id, label: p.name })) },
-        { field: "target_kind", label: "Target kind", type: "select", options: TARGET_KINDS.map((kind) => ({ value: kind, label: kind })) },
-        { field: "action", label: "Action", hint: "follow, like, view, subscribe, …" },
-        { field: "min_quantity", label: "Min quantity", type: "number", min: 1 },
-        { field: "max_quantity", label: "Max quantity", type: "number", min: 1 },
-        { field: "price_per_1000_cents", label: "Price per 1000 (cents)", type: "number", min: 0 },
-        { field: "cost_per_1000_cents", label: "Cost per 1000 (cents)", type: "number", min: 0 },
-        { field: "provider_code", label: "Provider", type: "select", options: providerOptions },
-        { field: "provider_service_id", label: "Provider service id" },
-        { field: "fallback_provider_code", label: "Fallback provider", type: "select", options: [{ value: "", label: "None" }].concat(providerOptions) },
-        { field: "fallback_provider_service_id", label: "Fallback service id" },
-        { field: "category_id", label: "Category", type: "select", options: categoryOptions },
-        { field: "tier", label: "Tier" },
-        { field: "refill_days", label: "Refill days", type: "number", min: 0 },
-        { field: "start_time_text", label: "Start time text" },
-        { field: "avg_time_minutes", label: "Average completion (minutes)", type: "number", min: 0 },
-        { field: "tags", label: "Tags" },
-        { field: "sort_order", label: "Sort order", type: "number" },
-        { field: "public_id", label: "Public id", type: "number", min: 1 },
-        { field: "enabled", label: "Enabled", type: "checkbox" },
-        { field: "drip_feed_allowed", label: "Drip feed allowed", type: "checkbox" },
-        { field: "cancel_allowed", label: "Cancel allowed", type: "checkbox" }
-      ];
-      const body =
-        '<div class="space-y-3">' +
-        '<div class="rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-[11px] text-slate-500">' +
-        "Code <span class='font-mono font-bold text-slate-700'>" + escapeHtml(service.code) + "</span> · margin " +
-        percent(service.margin_pct) + "</div>" +
-        fields.map((item) => serviceDrawerField(item, service)).join("") +
-        "</div>";
-      openDrawer(
-        "Edit " + service.name,
-        body,
-        '<button type="button" data-drawer-close class="flex-1 rounded-xl border border-slate-200 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>' +
-        '<button type="button" data-admin-action="service-save" data-code="' + escapeHtml(service.code) +
-        '" class="flex-1 rounded-xl bg-blue-600 py-2.5 text-sm font-bold text-white hover:bg-blue-700">Save service</button>'
-      );
-    } catch (err) {
-      openDrawer("Service", errorBox(err), "");
-    }
+  function serviceFormFields(providers, categories) {
+    const providerOptions = providers.map((provider) => ({ value: provider.code, label: provider.name + " (" + provider.code + ")" }));
+    const categoryOptions = [{ value: "", label: "No category" }].concat(
+      categories.map((category) => ({ value: String(category.id), label: category.platform + " / " + category.name }))
+    );
+    return [
+      { field: "name", label: "Name" },
+      { field: "description", label: "Description" },
+      { field: "platform", label: "Platform", type: "select", options: PLATFORMS.map((p) => ({ value: p.id, label: p.name })) },
+      { field: "target_kind", label: "Target kind", type: "select", options: TARGET_KINDS.map((kind) => ({ value: kind, label: kind })) },
+      { field: "action", label: "Action", hint: "follow, like, view, subscribe, …" },
+      { field: "min_quantity", label: "Min quantity", type: "number", min: 1 },
+      { field: "max_quantity", label: "Max quantity", type: "number", min: 1 },
+      { field: "price_per_1000_cents", label: "Price per 1000 (cents)", type: "number", min: 0 },
+      { field: "cost_per_1000_cents", label: "Cost per 1000 (cents)", type: "number", min: 0 },
+      { field: "provider_code", label: "Provider", type: "select", options: providerOptions },
+      { field: "provider_service_id", label: "Provider service id" },
+      { field: "fallback_provider_code", label: "Fallback provider", type: "select", options: [{ value: "", label: "None" }].concat(providerOptions) },
+      { field: "fallback_provider_service_id", label: "Fallback service id" },
+      { field: "category_id", label: "Category", type: "select", options: categoryOptions },
+      { field: "tier", label: "Tier" },
+      { field: "refill_days", label: "Refill days", type: "number", min: 0 },
+      { field: "start_time_text", label: "Start time text" },
+      { field: "avg_time_minutes", label: "Average completion (minutes)", type: "number", min: 0 },
+      { field: "tags", label: "Tags" },
+      { field: "sort_order", label: "Sort order", type: "number" },
+      { field: "public_id", label: "Public id", type: "number", min: 1 },
+      { field: "enabled", label: "Enabled", type: "checkbox" },
+      { field: "drip_feed_allowed", label: "Drip feed allowed", type: "checkbox" },
+      { field: "cancel_allowed", label: "Cancel allowed", type: "checkbox" }
+    ];
   }
 
-  async function saveServiceDrawer(code) {
+  function collectServiceBody(isNew) {
     const nullable = new Set([
       "provider_service_id", "fallback_provider_code", "fallback_provider_service_id",
       "category_id", "tier", "start_time_text", "avg_time_minutes", "tags"
@@ -1735,15 +2043,126 @@
       const node = $("svc_" + field);
       if (node) body[field] = node.checked;
     });
+    if (isNew) {
+      body.code = String(($("svc_code") || {}).value || "").trim();
+    }
+    return body;
+  }
+
+  async function viewServiceEdit(host, route) {
+    const code = String(route.code || "");
+    const isNew = !code;
+    const [providers, categories] = await Promise.all([lookup("providers"), lookup("categories")]);
+    let service;
+    if (isNew) {
+      service = {
+        platform: "instagram",
+        target_kind: "profile",
+        action: "follow",
+        min_quantity: 1,
+        max_quantity: 100000,
+        price_per_1000_cents: 0,
+        cost_per_1000_cents: 0,
+        provider_code: (providers[0] && providers[0].code) || "manual",
+        enabled: true,
+        refill_days: 0,
+        sort_order: 0,
+        drip_feed_allowed: false,
+        cancel_allowed: true,
+        name: "",
+        description: ""
+      };
+    } else {
+      const services = await lookup("services");
+      service = services.find((item) => item.code === code);
+      if (!service) {
+        renderNotFound(host, "#services", "Services");
+        return;
+      }
+    }
+    const fields = serviceFormFields(providers, categories);
+    if (isNew) {
+      fields.unshift({
+        field: "code",
+        label: "Code",
+        placeholder: "ig_followers_new",
+        hint: "Lowercase letters, digits and _."
+      });
+    }
+    const byField = new Map(fields.map((item) => [item.field, item]));
+    const sections = [
+      { title: "Basics", fields: ["code", "name", "description", "platform", "target_kind", "action", "category_id", "tier", "tags", "enabled"] },
+      { title: "Pricing", fields: ["min_quantity", "max_quantity", "price_per_1000_cents", "cost_per_1000_cents", "public_id", "sort_order"] },
+      { title: "Delivery", fields: ["refill_days", "start_time_text", "avg_time_minutes", "drip_feed_allowed", "cancel_allowed"] },
+      { title: "Provider", fields: ["provider_code", "provider_service_id", "fallback_provider_code", "fallback_provider_service_id"] }
+    ];
+    const sectionsHtml = sections.map((section) => {
+      const body = section.fields.filter((name) => byField.has(name)).map((name) => {
+        const item = byField.get(name);
+        return '<div class="min-w-0">' + serviceDrawerField(item, service) + "</div>";
+      }).join("");
+      return card(section.title, '<div class="grid gap-3 sm:grid-cols-2">' + body + "</div>");
+    }).join("");
+
+    host.innerHTML =
+      '<div class="space-y-5">' +
+      '<div class="flex flex-wrap items-center gap-3">' +
+      '<a href="#services" data-admin-action="leave-edit" class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-blue-600">' +
+      '<i class="fa-solid fa-arrow-left text-[10px]"></i>Services</a>' +
+      '<h1 class="break-words text-xl font-extrabold tracking-tight text-ink sm:text-2xl">' +
+      (isNew ? "New service" : "Edit " + escapeHtml(service.name)) + "</h1>" +
+      "</div>" +
+      (isNew ? "" :
+        '<div class="rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-[11px] text-slate-500">' +
+        "Code <span class=\"font-mono font-bold text-slate-700\">" + escapeHtml(service.code) + "</span> · margin " +
+        percent(service.margin_pct) + "</div>") +
+      '<div id="serviceFormError" class="hidden"></div>' +
+      sectionsHtml +
+      '<div class="flex flex-wrap gap-2">' +
+      '<button type="button" data-admin-action="service-save" data-code="' + escapeHtml(code) +
+      '" data-create="' + (isNew ? "1" : "0") +
+      '" class="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">Save service</button>' +
+      '<a href="#services" data-admin-action="leave-edit" class="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50">Cancel</a>' +
+      "</div></div>";
+    ADMIN.form = {
+      kind: "service",
+      create: isNew,
+      baseline: JSON.stringify(collectServiceBody(isNew))
+    };
+  }
+
+  async function saveServiceForm(code, isNew, button) {
+    const errorHost = $("serviceFormError");
+    if (errorHost) {
+      errorHost.innerHTML = "";
+      errorHost.classList.add("hidden");
+    }
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Saving…";
+    }
     try {
-      await api.patch("/admin/services/" + encodeURIComponent(code), body);
+      const body = collectServiceBody(isNew);
+      if (isNew) {
+        await api.post("/admin/services", body);
+      } else {
+        await api.patch("/admin/services/" + encodeURIComponent(code), body);
+      }
       ADMIN.lookups.services = null;
       ADMIN.lookups.categories = null;
-      closeDrawer();
+      ADMIN.form = { kind: "", create: false, baseline: "" };
       toast("Service saved.", "success");
-      renderAdminView();
+      goToHash(editReturnHash("#services"));
     } catch (err) {
-      toast(errorText(err), "error");
+      if (button) {
+        button.disabled = false;
+        button.textContent = "Save service";
+      }
+      if (errorHost) {
+        errorHost.innerHTML = errorBox(err);
+        errorHost.classList.remove("hidden");
+        errorHost.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
     }
   }
 
@@ -1785,10 +2204,6 @@
 
   /* -------------------------------------------------------------- tickets */
   async function viewTickets(host) {
-    if (ADMIN.tickets.openId) {
-      await renderTicketDetail(host, ADMIN.tickets.openId);
-      return;
-    }
     const query = new URLSearchParams({ limit: "200" });
     if (ADMIN.tickets.status) query.set("status", ADMIN.tickets.status);
     if (ADMIN.tickets.priority) query.set("priority", ADMIN.tickets.priority);
@@ -1802,9 +2217,9 @@
 
     const rows = tickets.map((ticket) =>
       tr([
-        td('<button type="button" data-admin-action="ticket-open" data-id="' + escapeHtml(ticket.public_id) + '" class="text-left">' +
+        td('<a href="#tickets/' + encodeURIComponent(ticket.public_id) + '" class="block text-left">' +
           '<span class="block text-xs font-semibold text-ink">' + escapeHtml(ticket.subject) + "</span>" +
-          '<span class="block text-[10px] text-slate-400">' + escapeHtml(shortId(ticket.public_id, 10)) + " · " + escapeHtml(ticket.username || "") + "</span></button>"),
+          '<span class="block text-[10px] text-slate-400">' + escapeHtml(shortId(ticket.public_id, 10)) + " · " + escapeHtml(ticket.username || "") + "</span></a>"),
         td(escapeHtml(ticket.category)),
         td(pill(ticket.priority, ticket.priority)),
         td(pill(ticket.status)),
@@ -1881,8 +2296,8 @@
     host.innerHTML =
       '<div class="space-y-5">' +
       '<header class="flex flex-wrap items-start gap-3">' +
-      '<button type="button" data-admin-action="ticket-back" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">' +
-      '<i class="fa-solid fa-arrow-left mr-1"></i>Queue</button>' +
+      '<a href="#tickets" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">' +
+      '<i class="fa-solid fa-arrow-left mr-1"></i>Tickets</a>' +
       '<div class="min-w-0"><h1 class="truncate text-xl font-extrabold tracking-tight text-ink sm:text-2xl">' + escapeHtml(ticket.subject) + "</h1>" +
       '<p class="mt-1 text-xs text-slate-500">' + escapeHtml(ticket.username || "") + " · opened " + dt(ticket.created_at) +
       (ticket.order_public_id ? " · order <span class=\"font-mono\">" + escapeHtml(shortId(ticket.order_public_id, 12)) + "</span>" : "") + "</p></div>" +
@@ -1908,6 +2323,18 @@
         '<button type="button" data-admin-action="ticket-reply" data-id="' + escapeHtml(ticket.public_id) + '" class="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-white hover:bg-emerald-600">Send reply</button>' +
         "</div>") +
       "</div></div></div>";
+  }
+
+  async function viewTicket(host, route) {
+    try {
+      await renderTicketDetail(host, String(route.id || ""));
+    } catch (err) {
+      if (err && err.status === 404) {
+        renderNotFound(host, "#tickets", "Tickets");
+        return;
+      }
+      throw err;
+    }
   }
 
   async function submitTicketReply(publicId) {
@@ -2127,6 +2554,18 @@
     ADMIN.search.open = false;
   }
 
+  function searchResultHash(type, id, userPublicId) {
+    const value = String(id == null ? "" : id);
+    if (type === "user") return "#users/" + encodeURIComponent(value);
+    if (type === "order") return "#orders/" + encodeURIComponent(value);
+    if (type === "payment") return value ? "#deposits/" + encodeURIComponent(value) : "";
+    if (type === "wallet_transaction") {
+      return userPublicId ? "#users/" + encodeURIComponent(String(userPublicId)) + "/wallet" : "";
+    }
+    if (type === "ticket") return "#tickets/" + encodeURIComponent(value);
+    return "";
+  }
+
   function searchItemHtml(item) {
     const type = String(item.type || "");
     const icon = {
@@ -2152,7 +2591,7 @@
     } else if (type === "payment") {
       title = item.public_id || "Payment";
       subtitle = (item.username || "") + " · " + money(item.amount_cents) + " · " + (CUSTOMER_PAYMENT_STATUS[item.status] || [item.status])[0];
-      id = String(item.id);
+      id = item.public_id || String(item.id);
     } else if (type === "wallet_transaction") {
       title = item.t_id || walletTid(item.id);
       subtitle = (item.username || "") + " · " + walletKindLabel(item.kind) + " · " + money(item.amount_cents);
@@ -2163,15 +2602,16 @@
       subtitle = (item.username || "") + " · " + (CUSTOMER_TICKET_STATUS[item.status] || [item.status])[0];
       id = item.public_id;
     }
+    const href = searchResultHash(type, id, userPublicId);
     return (
-      '<button type="button" data-admin-action="search-open" data-type="' + escapeHtml(type) +
+      '<a href="' + escapeHtml(href) + '" data-search-result="1" data-type="' + escapeHtml(type) +
       '" data-id="' + escapeHtml(id) + '" data-user="' + escapeHtml(userPublicId) +
       '" class="flex w-full items-start gap-2 rounded-xl px-2.5 py-2 text-left transition hover:bg-slate-50">' +
       '<span class="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-slate-100 text-[10px] text-slate-500"><i class="' + icon + '"></i></span>' +
       '<span class="min-w-0 flex-1"><span class="block truncate text-xs font-semibold text-ink">' + escapeHtml(title) + "</span>" +
       '<span class="block truncate text-[10px] text-slate-400">' + escapeHtml(subtitle) + "</span></span>" +
       (item.exact ? '<span class="mt-0.5 shrink-0 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-700">Exact</span>' : "") +
-      "</button>"
+      "</a>"
     );
   }
 
@@ -2239,27 +2679,19 @@
 
   function openSearchResult(type, id, userPublicId) {
     closeAdminSearch();
-    if (type === "user") return openUserDrawer(id);
-    if (type === "order") return openOrderDrawer(id);
-    if (type === "payment") return openPaymentDrawer(id);
-    if (type === "wallet_transaction") {
-      return openUserDrawer(userPublicId, { tab: "wallet" });
-    }
-    if (type === "ticket") {
-      ADMIN.tickets.openId = String(id || "");
-      location.hash = "#tickets";
-      return renderAdminView();
-    }
+    const target = searchResultHash(type, id, userPublicId);
+    if (target) location.hash = target;
   }
 
   function openFirstSearchResult() {
     const item = (ADMIN.search.flat || [])[0];
     if (!item) return;
-    if (item.type === "payment" || item.type === "wallet_transaction") {
-      openSearchResult(item.type, String(item.id), item.user_public_id || "");
-    } else {
-      openSearchResult(item.type, item.public_id, item.user_public_id || "");
-    }
+    const id = item.type === "payment"
+      ? (item.public_id || String(item.id))
+      : item.type === "wallet_transaction"
+        ? String(item.id)
+        : item.public_id;
+    openSearchResult(item.type, id, item.user_public_id || "");
   }
 
   /* -------------------------------------------------------------- actions */
@@ -2275,24 +2707,16 @@
         String(target.dataset.user || "")
       );
     }
-    if (action === "user-tab") {
-      ADMIN.userDrawer.tab = String(target.dataset.tab || "orders");
-      ADMIN.userDrawer.page = 1;
-      return openUserDrawer(ADMIN.userDrawer.publicId);
-    }
     if (action === "user-page") {
       ADMIN.userDrawer.page = Math.max(1, Number(target.dataset.page) || 1);
-      return openUserDrawer(ADMIN.userDrawer.publicId);
+      return renderAdminView();
     }
-    if (action === "order-open") return openOrderDrawer(String(target.dataset.id || ""));
-    if (action === "payment-open") return openPaymentDrawer(String(target.dataset.id || ""));
     if (action === "user-search") {
       ADMIN.users.search = String(($("userSearch") || {}).value || "");
       ADMIN.users.role = String(($("userRole") || {}).value || "");
       ADMIN.users.status = String(($("userStatus") || {}).value || "");
       return renderAdminView();
     }
-    if (action === "user-open") return openUserDrawer(target.dataset.id);
     if (["user-ban", "user-unban", "user-role", "user-balance"].includes(action)) {
       return runUserAction(action, target);
     }
@@ -2310,7 +2734,7 @@
     }
     if (action === "deposit-reset") {
       ADMIN.deposits = {
-        status: "", tab: ADMIN.deposits.tab, q: "", method_code: "", user: "",
+        status: "", q: "", method_code: "", user: "",
         from: "", to: "", min: "", max: "", page: 1
       };
       return renderAdminView();
@@ -2352,11 +2776,6 @@
       }
       return renderAdminView();
     }
-    if (action === "deposits-tab") {
-      const next = String(target.dataset.tab || "deposits");
-      ADMIN.deposits.tab = ["payment-methods", "wallet"].includes(next) ? next : "deposits";
-      return renderAdminView();
-    }
     if (action === "wallet-filter") {
       ADMIN.wallet.q = String(($("walletQ") || {}).value || "");
       ADMIN.wallet.kind = String(($("walletKind") || {}).value || "");
@@ -2374,12 +2793,11 @@
       ADMIN.wallet.page = Math.max(1, Number(target.dataset.page) || 1);
       return renderAdminView();
     }
-    if (action === "payment-method-new") return openPaymentMethodDrawer("");
-    if (action === "payment-method-edit") return openPaymentMethodDrawer(String(target.dataset.code || ""));
     if (action === "payment-method-save") {
-      return savePaymentMethodDrawer(
+      return savePaymentMethodForm(
         String(target.dataset.code || ""),
-        target.dataset.create === "1"
+        target.dataset.create === "1",
+        target
       );
     }
     if (action === "payment-method-toggle") {
@@ -2441,8 +2859,14 @@
       }
       return renderAdminView();
     }
-    if (action === "service-edit") return openServiceDrawer(target.dataset.code);
-    if (action === "service-save") return saveServiceDrawer(target.dataset.code);
+    if (action === "service-save") {
+      return saveServiceForm(
+        String(target.dataset.code || ""),
+        target.dataset.create === "1",
+        target
+      );
+    }
+    if (action === "leave-edit") return guardLeaveEdit(target.getAttribute("href"));
     if (action === "services-bulk") return bulkServices(String(target.dataset.mode || "enable"));
     if (action === "category-create") {
       try {
@@ -2553,15 +2977,6 @@
       ADMIN.tickets.search = String(($("ticketSearch") || {}).value || "");
       return renderAdminView();
     }
-    if (action === "ticket-open") {
-      ADMIN.tickets.openId = String(target.dataset.id || "");
-      ADMIN.lookups.admins = ADMIN.lookups.admins || null;
-      return renderAdminView();
-    }
-    if (action === "ticket-back") {
-      ADMIN.tickets.openId = "";
-      return renderAdminView();
-    }
     if (action === "ticket-apply") return applyTicketChanges(target.dataset.id);
     if (action === "ticket-reply") return submitTicketReply(target.dataset.id);
     if (action === "refill-filter") {
@@ -2670,10 +3085,6 @@
         closeConfirm(confirmValues());
         return;
       }
-      if (event.target.closest("[data-drawer-close]")) {
-        closeDrawer();
-        return;
-      }
       const actionTarget = event.target.closest("[data-action]");
       if (actionTarget) {
         const action = actionTarget.dataset.action;
@@ -2740,7 +3151,6 @@
       if (ADMIN.search.open) {
         closeAdminSearch();
       } else if (!$("confirmModal").classList.contains("hidden")) closeConfirm(null);
-      else if (!$("drawer").classList.contains("hidden")) closeDrawer();
     });
 
     window.addEventListener("hashchange", renderAdminView);
