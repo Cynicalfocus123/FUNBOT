@@ -99,9 +99,22 @@ class WorkerPool:
         self._processed = 0
 
     # -- lifecycle ---------------------------------------------------------
+    @property
+    def is_running(self) -> bool:
+        """True while the pool has live loops claiming orders."""
+        return not self._stopping.is_set() and any(
+            not task.done() for task in self._tasks
+        )
+
     async def start(self) -> None:
+        # Drop loops that already exited (a crash, or a stop that is finishing)
+        # so a start request actually spawns a fresh set.
+        self._tasks = [task for task in self._tasks if not task.done()]
         if self._tasks:
             return
+        # A previous stop left the cancellation flag set; clear it so a restart
+        # from the admin panel (or env toggle) actually runs instead of exiting.
+        self._stopping.clear()
         for index in range(self.settings.worker_concurrency):
             self._tasks.append(
                 asyncio.create_task(

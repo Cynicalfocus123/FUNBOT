@@ -57,8 +57,10 @@ Each prompt file is self-contained (hard rules + context + task + "report back" 
 - [x] **16** Admin panel pages — `16-frontend-admin.md`
 - [x] **17** Support, Affiliate and API pages for customers — `17-frontend-support-affiliate-api.md`
 - [x] **20** Add Funds page + Fund History (approved design, manual methods until a gateway is chosen) — `20-add-funds.md` (after bundle 7)
-- [ ] **21** Admin support search: same IDs as the customer, search by user / order / payment / wallet ID — `21-admin-support-search.md`
-- [ ] **22** Admin: replace every side panel with a full page (user, order, payment, service edit, payment method edit, ticket) — `22-admin-full-pages.md` (after 21)
+- [x] **21** Admin support search: same IDs as the customer, search by user / order / payment / wallet ID — `21-admin-support-search.md`
+- [x] **22** Admin: replace every side panel with a full page (user, order, payment, service edit, payment method edit, ticket) — `22-admin-full-pages.md` (after 21)
+- [x] **24** Admin-side fulfilment control: start / stop the order runner and dispatch due orders from the panel
+- [ ] **25** Free test orders (`SMM_TEST_MODE`, quantity 0 runs the pipeline for free) + expanded catalog (6 new services incl. Snapchat link parsing) — `tests/test_free_orders.py`
 
 ## Decisions still open (yours)
 

@@ -30,6 +30,8 @@ EXCLUDE_TOP = {
     ".claude",       # local preview/launch settings
     ".pytest_cache",
     ".env",          # real secrets stay on each machine; .env.example is copied
+    ".venv-test",    # local test venv (created with uv)
+    "uv",            # mirrored toolchain cache from the uv download
     "live",
     "tests",
     "prompts",
@@ -37,6 +39,7 @@ EXCLUDE_TOP = {
     "data",          # local database files
     "requirements-dev.txt",
     "test-out.txt",
+    "e2e_check.py",   # one-off E2E service check script; stays on the dev machine
 }
 #: Names skipped at any depth.
 EXCLUDE_ANY = {"__pycache__"}

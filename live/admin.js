@@ -441,7 +441,7 @@
 
   /* ------------------------------------------------------- full-page routes */
   const USER_TABS = ["orders", "payments", "wallet", "tickets"];
-  const SIMPLE_ROUTES = ["overview", "refills", "reports", "audit", "jobs"];
+  const SIMPLE_ROUTES = ["overview", "refills", "reports", "audit", "jobs", "fulfilment"];
 
   const ROUTES = {
     overview: viewOverview,
@@ -462,6 +462,7 @@
     reports: viewReports,
     audit: viewAudit,
     jobs: viewJobs,
+    fulfilment: viewFulfilment,
     notFound: viewNotFound
   };
 
@@ -483,6 +484,7 @@
     reports: "Reports",
     audit: "Audit log",
     jobs: "Jobs",
+    fulfilment: "Fulfilment",
     notFound: "Not found"
   };
 
@@ -2512,6 +2514,66 @@
     return Math.round(value / 8640) / 10 + "d";
   }
 
+  /* ----------------------------------------------------------- fulfilment */
+  async function viewFulfilment(host) {
+    const status = await api.get("/admin/fulfilment/status");
+    const queue = status.queue || {};
+    const counts = queue.orders || {};
+    const running = !!status.running;
+    const adapters = Array.isArray(status.adapters) ? status.adapters : [];
+
+    // Seed the table with every order status, then include any count the
+    // database reports that this build does not know about.
+    const statuses = ORDER_STATUSES.slice();
+    Object.keys(counts).forEach((name) => {
+      if (!statuses.includes(name)) statuses.push(name);
+    });
+    const rows = statuses.map((name) =>
+      tr([
+        td('<span class="font-mono text-[11px] font-semibold text-ink">' + escapeHtml(label(name)) + "</span>"),
+        td(number(counts[name] || 0))
+      ])
+    );
+
+    const controls = [];
+    if (running) {
+      controls.push(
+        '<button type="button" data-admin-action="fulfil-stop" class="rounded-xl bg-rose-500 px-3 py-2 text-xs font-bold text-white hover:bg-rose-600">Stop workers</button>'
+      );
+    } else {
+      controls.push(
+        '<button type="button" data-admin-action="fulfil-start" class="rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-600">Start workers</button>'
+      );
+    }
+    controls.push(
+      '<button type="button" data-admin-action="fulfil-dispatch" class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Dispatch due orders now</button>'
+    );
+
+    const badge = '<span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold ' +
+      (running ? "bg-emerald-50 text-emerald-600" : "bg-slate-100 text-slate-500") + '">' +
+      '<i class="fa-solid fa-circle text-[5px]"></i>' + (running ? "Running" : "Stopped") + "</span>";
+
+    host.innerHTML =
+      '<div class="space-y-5">' +
+      '<header><h1 class="text-xl font-extrabold tracking-tight text-ink sm:text-2xl">Fulfilment</h1>' +
+      '<p class="mt-1 text-sm text-slate-500">Order execution runs through the worker pool and the provider adapters. ' +
+      "Start or stop it here, or push orders that sit in a retry window so they are claimed right away.</p></header>" +
+      card("Worker pool",
+        '<div class="space-y-3">' +
+        '<div class="flex flex-wrap items-center gap-2">' + badge +
+        '<span class="text-xs text-slate-500">' + number(status.workers) + ' worker loop(s) · pace ' +
+        escapeHtml(String(status.provider_pace_seconds)) + "s · poll every " +
+        escapeHtml(String(status.poll_interval_seconds)) + "s" + "</span></div>" +
+        '<p class="text-xs text-slate-500">Providers: ' +
+        (adapters.length ? escapeHtml(adapters.join(", ")) : '<span class="text-slate-300">none registered</span>') +
+        "</p>" +
+        '<div class="flex flex-wrap gap-1.5">' + controls.join("") + "</div></div>") +
+      card("Order queue",
+        table(["Status", "Count"], rows, { width: "min-w-[420px]" }),
+        (queue.pending_since ? "Oldest pending since " + dt(queue.pending_since) : null)) +
+      "</div>";
+  }
+
   async function viewJobs(host) {
     const jobs = await api.get("/admin/jobs");
     const rows = jobs.map((job) =>
@@ -3055,6 +3117,52 @@
       try {
         const result = await api.post("/admin/jobs/" + encodeURIComponent(target.dataset.name) + "/run");
         toast("Job finished: " + (result.status || "ok"), "success");
+      } catch (err) {
+        toast(errorText(err), "error");
+      }
+      return renderAdminView();
+    }
+    if (action === "fulfil-start") {
+      const ok = await confirmAction({
+        title: "Start fulfilment workers",
+        message: "Orders already queued will be claimed by the worker pool right away.",
+        confirmLabel: "Start"
+      });
+      if (!ok) return;
+      try {
+        const result = await api.post("/admin/fulfilment/start");
+        toast(result.message || "Fulfilment started.", "success");
+      } catch (err) {
+        toast(errorText(err), "error");
+      }
+      return renderAdminView();
+    }
+    if (action === "fulfil-stop") {
+      const ok = await confirmAction({
+        title: "Stop fulfilment workers",
+        message: "Orders stay queued while stopped; start again to resume delivery. Workers finish their current order first.",
+        confirmLabel: "Stop",
+        tone: "danger"
+      });
+      if (!ok) return;
+      try {
+        const result = await api.post("/admin/fulfilment/stop");
+        toast(result.message || "Fulfilment stopped.", "success");
+      } catch (err) {
+        toast(errorText(err), "error");
+      }
+      return renderAdminView();
+    }
+    if (action === "fulfil-dispatch") {
+      const ok = await confirmAction({
+        title: "Dispatch due orders now",
+        message: "Pending orders inside a retry window become claimable immediately instead of waiting for the backoff.",
+        confirmLabel: "Dispatch"
+      });
+      if (!ok) return;
+      try {
+        const result = await api.post("/admin/fulfilment/dispatch", { limit: 50 });
+        toast("Dispatched " + number(result.kicked) + " order(s).", "success");
       } catch (err) {
         toast(errorText(err), "error");
       }
