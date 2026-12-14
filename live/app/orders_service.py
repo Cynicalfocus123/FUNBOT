@@ -66,7 +66,16 @@ async def place_order(
         raise HTTPException(status_code=409, detail="service is disabled")
     service = Service.from_row(row)
 
-    if not service.min_quantity <= payload.quantity <= service.max_quantity:
+    if payload.quantity == 0:
+        if not settings.test_mode:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"quantity must be between {service.min_quantity} "
+                    f"and {service.max_quantity} for {service.code}"
+                ),
+            )
+    elif not service.min_quantity <= payload.quantity <= service.max_quantity:
         raise HTTPException(
             status_code=422,
             detail=(

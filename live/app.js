@@ -530,6 +530,7 @@ async function initServicePage() {
   }
 
   function quantityInRange(svc, qty) {
+    if (qty === 0) return true;
     return qty >= Number(svc.min_quantity) && qty <= Number(svc.max_quantity);
   }
 

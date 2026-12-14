@@ -25,6 +25,7 @@ from .auth.routes import router as auth_router
 from .auth.throttle import LoginThrottle
 from .config import Settings
 from .db import Database
+from .fulfilment import admin_router as fulfilment_admin_router
 from .me import router as me_router
 from .notify.routes import admin_router as notify_admin_router
 from .notify.routes import router as notify_router
@@ -150,6 +151,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(notify_admin_router)
     app.include_router(referrals_admin_router)
     app.include_router(scheduler_admin_router)
+    # Admin-side control of the fulfilment worker pool (task 24).
+    app.include_router(fulfilment_admin_router)
     app.include_router(api_v2_router)
 
     async def admin_guard(
@@ -243,7 +246,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def quote_service(
         code: str,
         request: Request,
-        quantity: int = Query(default=1, ge=1),
+        quantity: int = Query(default=1, ge=0),
         user: User | None = Depends(get_optional_user),
     ) -> dict[str, Any]:
         db: Database = request.app.state.db
@@ -253,7 +256,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         service = Service.from_row(row)
         if not service.enabled:
             raise HTTPException(status_code=409, detail="service is disabled")
-        if not service.min_quantity <= quantity <= service.max_quantity:
+        if quantity == 0:
+            if not request.app.state.settings.test_mode:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"quantity must be between {service.min_quantity} "
+                        f"and {service.max_quantity} for {service.code}"
+                    ),
+                )
+        elif not service.min_quantity <= quantity <= service.max_quantity:
             raise HTTPException(
                 status_code=422,
                 detail=(

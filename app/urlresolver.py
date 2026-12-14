@@ -49,6 +49,7 @@ _PLATFORM_DOMAINS: tuple[tuple[Platform, tuple[str, ...]], ...] = (
     (Platform.YOUTUBE, ("youtube.com", "youtu.be", "youtube-nocookie.com")),
     (Platform.TWITTER, ("twitter.com", "x.com")),
     (Platform.FACEBOOK, ("facebook.com", "fb.com", "fb.watch")),
+    (Platform.SNAPCHAT, ("snapchat.com",)),
 )
 
 # Hosts we are willing to follow redirects from. Everything else is parsed
@@ -120,6 +121,8 @@ _FB_RESERVED = frozenset(
     }
 )
 
+_SC_USERNAME = re.compile(r"^[A-Za-z0-9._-]{1,30}$")
+
 _TRACKING_PARAMS = frozenset(
     {
         "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
@@ -133,7 +136,8 @@ _URL_IN_TEXT = re.compile(r"https?://[^\s<>\"'`]+", re.IGNORECASE)
 _BARE_DOMAIN = re.compile(
     r"(?:^|\s)((?:[A-Za-z0-9-]+\.)*"
     r"(?:instagram\.com|instagr\.am|tiktok\.com|youtube\.com|youtu\.be|"
-    r"youtube-nocookie\.com|twitter\.com|x\.com|facebook\.com|fb\.com|fb\.watch)"
+    r"youtube-nocookie\.com|twitter\.com|x\.com|facebook\.com|fb\.com|fb\.watch|"
+    r"snapchat\.com)"
     r"/[^\s<>\"'`]*)\b",
     re.IGNORECASE,
 )
@@ -239,7 +243,7 @@ def _query_map(parts) -> dict[str, str]:
 
 
 class UrlResolver:
-    """Parse and validate links for the five supported platforms."""
+    """Parse and validate links for the supported platforms."""
 
     def __init__(
         self,
@@ -391,6 +395,8 @@ class UrlResolver:
             return self._youtube(host, path, query)
         if platform is Platform.TWITTER:
             return self._twitter(host, path, query)
+        if platform is Platform.SNAPCHAT:
+            return self._snapchat(host, path, query)
         return self._facebook(host, path, query)
 
     # Instagram -----------------------------------------------------------
@@ -749,6 +755,28 @@ class UrlResolver:
             )
 
         raise UnresolvableTarget(f"unrecognised Facebook URL path: {path}")
+
+    # Snapchat -----------------------------------------------------------
+    def _snapchat(self, host: str, path: str, query: dict[str, str]) -> ResolvedTarget:
+        path = path.rstrip("/")
+        match = re.match(r"^/(?:discover|add)/([^/]+)$", path)
+        if match is None:
+            # Legacy share links: snapchat.com/+username.
+            match = re.match(r"^/\+([^/]+)$", path)
+        if match is None:
+            raise UnresolvableTarget(f"unrecognised Snapchat URL path: {path}")
+        username = match.group(1)
+        if not _SC_USERNAME.match(username):
+            raise UnresolvableTarget("invalid Snapchat username")
+        username = username.lower()
+        return ResolvedTarget(
+            platform=Platform.SNAPCHAT,
+            kind=TargetKind.PROFILE,
+            platform_id=username,
+            canonical_url=_canonical("www.snapchat.com", f"/add/{username}"),
+            raw_url="",
+            username=username,
+        )
 
 
 # --------------------------------------------------------------------------- #

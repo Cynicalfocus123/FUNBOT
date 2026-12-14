@@ -16,6 +16,11 @@ class ManualAdapter(ProviderAdapter):
     name = "Manual / operator fulfilment"
 
     async def deliver(self, order: Order, service: Service) -> DeliveryResult:
+        if order.quantity == 0:
+            return DeliveryResult.ok(
+                provider_ref=f"test-{order.public_id[:10]}",
+                message="free test delivery (quantity 0)",
+            )
         return DeliveryResult.ok(
             provider_ref=f"manual-{order.public_id[:10]}",
             message=f"queued for operator fulfilment of {service.code}",

@@ -20,6 +20,7 @@ class Platform(str, Enum):
     YOUTUBE = "youtube"
     TWITTER = "twitter"
     FACEBOOK = "facebook"
+    SNAPCHAT = "snapchat"
 
 
 class TargetKind(str, Enum):
@@ -401,7 +402,8 @@ class OrderCreate(BaseModel):
 
     service_code: str = Field(min_length=1, max_length=64)
     target: str = Field(min_length=3, max_length=2048, description="Profile, post or video link")
-    quantity: int = Field(ge=1, le=1_000_000)
+    # 0 = free test order (SMM_TEST_MODE)
+    quantity: int = Field(ge=0, le=1_000_000)
     external_ref: str | None = Field(default=None, max_length=128)
     drip_feed: DripFeed | None = None
 

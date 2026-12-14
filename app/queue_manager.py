@@ -182,41 +182,54 @@ class QueueManager:
         """
         now = iso()
         public_id = uuid.uuid4().hex
-        cursor = await conn.execute(
-            """
-            INSERT INTO orders (
-                public_id, platform, service_code, target_input, target_url,
-                target_id, target_kind, quantity, user_id, charge_cents, cost_cents,
-                drip_runs, drip_interval_minutes, status, priority, attempts,
-                max_attempts, next_attempt_at, external_ref, idempotency_key,
-                api_key_id, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                public_id,
-                service.platform.value,
-                service.code,
-                target.raw_url or target.canonical_url,
-                target.canonical_url,
-                target.platform_id,
-                target.kind.value,
-                quantity,
-                user_id,
-                int(charge_cents),
-                int(cost_cents),
-                drip_runs,
-                drip_interval_minutes,
-                OrderStatus.PENDING.value,
-                int(priority),
-                self.settings.max_attempts,
-                now,
-                external_ref,
-                idempotency_key,
-                api_key_id,
-                now,
-                now,
-            ),
-        )
+        # Migration 1 declared ``quantity > 0``. A zero-quantity test order is
+        # only reachable when SMM_TEST_MODE is on (place_order gates it), so
+        # bypass that legacy CHECK for this one insert instead of rebuilding the
+        # orders table. The pragma is connection-wide, so reset it immediately;
+        # the caller's transaction already holds the write lock, no other write
+        # can observe the relaxed setting.
+        free_test = int(quantity) == 0
+        if free_test:
+            await conn.execute("PRAGMA ignore_check_constraints = ON")
+        try:
+            cursor = await conn.execute(
+                """
+                INSERT INTO orders (
+                    public_id, platform, service_code, target_input, target_url,
+                    target_id, target_kind, quantity, user_id, charge_cents, cost_cents,
+                    drip_runs, drip_interval_minutes, status, priority, attempts,
+                    max_attempts, next_attempt_at, external_ref, idempotency_key,
+                    api_key_id, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    public_id,
+                    service.platform.value,
+                    service.code,
+                    target.raw_url or target.canonical_url,
+                    target.canonical_url,
+                    target.platform_id,
+                    target.kind.value,
+                    quantity,
+                    user_id,
+                    int(charge_cents),
+                    int(cost_cents),
+                    drip_runs,
+                    drip_interval_minutes,
+                    OrderStatus.PENDING.value,
+                    int(priority),
+                    self.settings.max_attempts,
+                    now,
+                    external_ref,
+                    idempotency_key,
+                    api_key_id,
+                    now,
+                    now,
+                ),
+            )
+        finally:
+            if free_test:
+                await conn.execute("PRAGMA ignore_check_constraints = OFF")
         order_id = cursor.lastrowid
         await self._event(
             conn,

@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     embed_worker: bool = True
     worker_concurrency: int = Field(default=4, ge=1, le=64)
 
+    # Free-order testing ------------------------------------------------------
+    #: Owner-only switch: quantity-0 orders run the whole pipeline for free.
+    test_mode: bool = False
+
     # Retry / scheduling ------------------------------------------------------
     max_attempts: int = Field(default=5, ge=1, le=20)
     backoff_base_seconds: float = Field(default=2.0, gt=0)

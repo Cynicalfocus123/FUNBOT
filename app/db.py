@@ -601,6 +601,20 @@ _SEED_SERVICES = (
      "Followers delivered to an X profile.", 100, 100_000, 180, "manual"),
     ("fb_likes", "facebook", "post", "like", "Facebook Post Likes",
      "Reactions delivered to a Facebook post.", 50, 50_000, 80, "manual"),
+    ("ig_post_views", "instagram", "post", "view", "Instagram Post Views",
+     "Views delivered to an Instagram feed post.", 100, 500_000, 8, "manual"),
+    # Reels resolve as POST with ``extra["format"] == "reel"``, so the existing
+    # Instagram parser already covers this service without a resolver change.
+    ("ig_reels_views", "instagram", "post", "view", "Instagram Reels Views",
+     "Views delivered to an Instagram reel.", 250, 1_000_000, 9, "manual"),
+    ("tt_likes", "tiktok", "video", "like", "TikTok Likes",
+     "Likes delivered to a TikTok video.", 250, 500_000, 60, "manual"),
+    ("yt_views", "youtube", "video", "view", "YouTube Views",
+     "Views delivered to a YouTube video.", 1_000, 1_000_000, 8, "manual"),
+    ("sc_followers", "snapchat", "profile", "follow", "Snapchat Followers",
+     "Followers delivered to a Snapchat profile.", 100, 100_000, 150, "manual"),
+    ("sc_story_views", "snapchat", "profile", "view", "Snapchat Story Views",
+     "Views delivered to a Snapchat story.", 250, 1_000_000, 25, "manual"),
 )
 
 

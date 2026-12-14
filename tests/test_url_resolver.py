@@ -41,11 +41,15 @@ class ParseTableTests(unittest.TestCase):
         ("https://www.facebook.com/groups/789/posts/101112", Platform.FACEBOOK, TargetKind.GROUP_POST, "101112"),
         ("https://www.facebook.com/profile.php?id=100001", Platform.FACEBOOK, TargetKind.PROFILE, "100001"),
         ("https://www.facebook.com/somepage", Platform.FACEBOOK, TargetKind.PROFILE, "somepage"),
+        ("https://www.snapchat.com/add/Some.User", Platform.SNAPCHAT, TargetKind.PROFILE, "some.user"),
+        ("https://www.snapchat.com/discover/Creator_1", Platform.SNAPCHAT, TargetKind.PROFILE, "creator_1"),
+        ("https://snapchat.com/+Legacy.Name", Platform.SNAPCHAT, TargetKind.PROFILE, "legacy.name"),
         # scheme-less and pasted-text forms
         ("instagram.com/p/CabcDEF1234", Platform.INSTAGRAM, TargetKind.POST, "CabcDEF1234"),
         ("look at this: https://youtu.be/dQw4w9WgXcQ!", Platform.YOUTUBE, TargetKind.VIDEO, "dQw4w9WgXcQ"),
         ("m.facebook.com/zuck/posts/1010?ref=page_internal", Platform.FACEBOOK, TargetKind.POST, "1010"),
         ("www.tiktok.com/@creator/video/7301234567890123456?is_from_webapp=1&lang=en", Platform.TIKTOK, TargetKind.VIDEO, "7301234567890123456"),
+        ("snapchat.com/add/BareUser", Platform.SNAPCHAT, TargetKind.PROFILE, "bareuser"),
     ]
 
     def setUp(self) -> None:
@@ -66,6 +70,13 @@ class ParseTableTests(unittest.TestCase):
         )
         self.assertEqual(target.canonical_url, "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
 
+    def test_snapchat_canonical_and_username(self) -> None:
+        target = self.resolver.parse(
+            "https://www.snapchat.com/discover/Some.User?share_id=1"
+        )
+        self.assertEqual(target.canonical_url, "https://www.snapchat.com/add/some.user")
+        self.assertEqual(target.username, "some.user")
+
     def test_rejects_bad_input(self) -> None:
         for bad in [
             "",
@@ -75,6 +86,7 @@ class ParseTableTests(unittest.TestCase):
             "ftp://instagram.com/p/abc",
             "https://user:pass@instagram.com/p/abc",
             "https://www.instagram.com/explore/",
+            "https://www.snapchat.com/",
         ]:
             with self.subTest(bad=bad):
                 with self.assertRaises(UnresolvableTarget):
